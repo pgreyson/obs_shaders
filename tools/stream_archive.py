@@ -22,7 +22,7 @@ can run at the same time. This daemon
 Run detached (see launch_dual.sh):
   nohup control_bridge/.venv/bin/python3 tools/stream_archive.py > /tmp/stream_archive.log 2>&1 &
 """
-import asyncio, json, os, shutil, sys, time
+import asyncio, json, os, shutil, subprocess, sys, time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "control_bridge"))
 import yaml, simpleobsws                     # noqa: E402
@@ -164,6 +164,14 @@ class Archive:
         backlog = sum(os.path.getsize(f) for f in files) / 1e9
         if not os.path.ismount(ARCHIVE_VOLUME):
             self.say("noshare", f"{ARCHIVE_VOLUME} is not mounted: {len(files)} files ({backlog:.1f} GB) waiting locally", 900)
+            # try to bring it back (the share dropped on 2026-11-29 and nothing retried for six
+            # days); mount_shares.sh retries for 10 minutes, so skip if one is already running
+            if time.time() - self.said.get("remount", 0) > 900:
+                self.said["remount"] = time.time()
+                if subprocess.run(["pgrep", "-f", "mount_shares.sh"], capture_output=True).returncode != 0:
+                    subprocess.Popen(["/bin/bash", os.path.join(HERE, "mount_shares.sh")],
+                                     stdin=subprocess.DEVNULL, stderr=subprocess.STDOUT,
+                                     stdout=open("/tmp/mount_shares.log", "a"), start_new_session=True)
             return backlog
         for f in files:
             try:
