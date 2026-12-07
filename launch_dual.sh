@@ -155,6 +155,13 @@ if ! pgrep -f tools/pi_watchdog.py >/dev/null; then
   echo "pi watchdog started (log: /tmp/pi_watchdog.log)"
 fi
 
+# Pi flight recorder: the Pis keep logs in RAM, so sample their vitals and warnings every 30 s
+# into ~/Library/Logs/pi_blackbox/ to explain the next stall (tools/pi_blackbox.py).
+if ! pgrep -f tools/pi_blackbox.py >/dev/null; then
+  nohup "$HERE/control_bridge/.venv/bin/python3" "$HERE/tools/pi_blackbox.py" > /tmp/pi_blackbox.log 2>&1 &
+  echo "pi flight recorder started (log: ~/Library/Logs/pi_blackbox/)"
+fi
+
 # Stream archive: keeps the archive instance recording, moves finished hourly files to
 # /Volumes/Archive, expires them after 30 days. Detached; skipped if already running.
 if ! pgrep -f tools/stream_archive.py >/dev/null; then
