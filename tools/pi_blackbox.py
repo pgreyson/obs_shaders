@@ -55,6 +55,7 @@ def vitals(host):
         "log_mb=" + first(r"tmpfs\s+\d+\s+(\d+)\s+\d+\s+\d+% /var/log", df),
         "gpu_free=" + first(r"(\d+M) free memory", reloc) + " fails=" + first(r"alloc_fails\s*:\s*(\d+)", reloc),
         "wifi=" + first(r"Signal level=(-?\d+ dBm)", iw) + " " + first(r"Bit Rate=(\S+ \S+)", iw),
+        "ap=" + first(r"Access Point: (\S+)", iw),      # mesh: a change here is a roam
         f"raspivid_ticks={ticks}",
     ])
 
