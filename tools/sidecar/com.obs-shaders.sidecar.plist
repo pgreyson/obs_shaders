@@ -4,9 +4,11 @@
   <key>Label</key><string>com.obs-shaders.sidecar</string>
   <key>ProgramArguments</key><array>
     <string>/Users/paulgreyson/Dev/obs_shaders/tools/sidecar/sidecar</string>
-    <string>connect</string><string>--wait</string><string>900</string>
+    <string>connect</string><string>--wait</string><string>60</string>
   </array>
   <key>RunAtLoad</key><true/>
+  <!-- Sidecar is always wanted on this rig: re-check every 2 minutes and reconnect if it dropped -->
+  <key>StartInterval</key><integer>120</integer>
   <key>StandardOutPath</key><string>/tmp/sidecar_connect.log</string>
   <key>StandardErrorPath</key><string>/tmp/sidecar_connect.log</string>
 </dict></plist>

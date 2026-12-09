@@ -255,6 +255,11 @@ sharing does not answer (port 445 timing out, seen 2026-11-27), toggle File Shar
 
 ## Sidecar iPad after a restart (`tools/sidecar/`)
 
+Since 2026-12-09 the login agent also re-runs every 2 minutes and reconnects the iPad if the
+link dropped (after a power outage it connected at login, then dropped while the iPad came
+back). Sidecar is always wanted on this rig; to use the iPad for something else for a while,
+`launchctl bootout gui/$(id -u)/com.obs-shaders.sidecar` and re-enable with `launchctl bootstrap`.
+
 macOS does not reconnect a Sidecar iPad after a restart. `tools/sidecar/sidecar` (built from
 `sidecar.m`; it calls the private SidecarCore framework the Displays menu uses) does
 `list`, `connect [NAME] [--wait SECONDS]` and `disconnect`. The login agent
