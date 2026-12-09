@@ -61,14 +61,22 @@ def resolve(name):
         out = subprocess.run(["arp", "-an"], capture_output=True, text=True, timeout=6).stdout
     except Exception:
         return PIS[name]
+    # Prefer a router-assigned address; fall back to the Pi's self-assigned 169.254.x.x one
+    # (the router sometimes answers DHCP too late; the console still works over link-local).
+    found = {}
     for m in re.finditer(r"\((\S+)\) at ([0-9a-f:]+)", out):
         ip, got = m.group(1), m.group(2)
         try:
-            if ip.startswith(SUBNET) and [int(x, 16) for x in got.split(":")] == mac and ip != PIS[name]:
-                log(f"{name}: address changed {PIS[name]} -> {ip}")
-                PIS[name] = ip
+            if [int(x, 16) for x in got.split(":")] == mac:
+                found["lan" if ip.startswith(SUBNET) else "ll" if ip.startswith("169.254.") else "x"] = ip
         except ValueError:
             pass
+    for ip in (found.get("lan"), found.get("ll")):
+        if ip and console(ip, "uptime", 4):
+            if ip != PIS[name]:
+                log(f"{name}: address changed {PIS[name]} -> {ip}")
+                PIS[name] = ip
+            break
     return PIS[name]
 
 
@@ -161,6 +169,28 @@ def pi_confirms_stall(host):
     return False
 
 
+PI_CHECK_S = 60.0     # Pi-side check interval (independent of what OBS shows)
+PI_STRIKES = 3        # consecutive stalled readings before a reboot
+
+
+def pi_side_stalled(host):
+    """Pi-side stall test that does not depend on the OBS picture. A live raspivid burns
+    13-17 CPU ticks per CONFIRM_S; a stalled one about 1 per 30 s (seen 2026-12-09: camera
+    stalled, but the capture device fed OBS a rolling garbled picture, so the frozen-frame
+    test never fired for 12 hours). None = cannot tell (unreachable, booting, no answer)."""
+    up = console(host, "uptime")
+    if up is None or "load average" not in up or re.search(r"up\s+[0-4] min", up):
+        return None
+    pid, t0 = raspivid_ticks(host)
+    if pid is None or t0 is None:
+        return None
+    time.sleep(CONFIRM_S)
+    pid1, t1 = raspivid_ticks(host)
+    if pid1 != pid or t1 is None:
+        return None
+    return (t1 - t0) <= 1
+
+
 async def main():
     log(f"pi_watchdog start: {PIS}  stall {STALL_S:.0f}s cooldown {COOLDOWN_S:.0f}s")
     last_hash = {n: None for n in PIS}
@@ -169,6 +199,8 @@ async def main():
     unreachable_logged = {n: False for n in PIS}
     healthy_static_logged = {n: False for n in PIS}
     next_health = 0.0
+    next_pi_check = time.time() + PI_CHECK_S
+    strikes = {n: 0 for n in PIS}
     ws = None
     while True:
         try:
@@ -180,9 +212,26 @@ async def main():
             now = time.time()
             if now >= next_health:
                 next_health = now + HEALTH_S
-                for name, host in PIS.items():
+                for name, host in list(PIS.items()):
                     line = await asyncio.get_event_loop().run_in_executor(None, pi_health, host)
+                    if "unreachable" in line:      # address may have changed (DHCP): look it up by MAC
+                        moved = await asyncio.get_event_loop().run_in_executor(None, resolve, name)
+                        if moved != host:
+                            line = await asyncio.get_event_loop().run_in_executor(None, pi_health, moved)
                     log(f"health {name}: {line}")
+            if now >= next_pi_check:
+                next_pi_check = now + PI_CHECK_S
+                for name, host in PIS.items():
+                    if now < cooldown_until[name]:
+                        continue
+                    stalled = await asyncio.get_event_loop().run_in_executor(None, pi_side_stalled, host)
+                    strikes[name] = strikes[name] + 1 if stalled else 0
+                    if strikes[name] >= PI_STRIKES:
+                        log(f"{name}: raspivid idle on {PI_STRIKES} checks in a row (picture in OBS may still move) -> REBOOTING {host}")
+                        await asyncio.get_event_loop().run_in_executor(None, console, host, "reboot", 10)
+                        cooldown_until[name] = now + COOLDOWN_S
+                        strikes[name] = 0
+                        static_since[name] = None
             for name, host in PIS.items():
                 r = await ws.call(simpleobsws.Request("GetSourceScreenshot", {
                     "sourceName": name, "imageFormat": "png", "imageWidth": 320}), timeout=15)
