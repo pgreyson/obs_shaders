@@ -265,8 +265,8 @@ watchdog. It does nothing if main OBS is already running. Log: `/tmp/boot_rig.lo
 - The Mac must log in by itself (automatic login is on) and power up by itself after an outage:
   `sudo pmset -a autorestart 1`.
 - YouTube needs a valid login; if `go-live` fails the script posts a notification and carries on.
-- Opt out: `launchctl bootout gui/$(id -u)/com.obs-shaders.rig`. Without streams: edit the plist
-  to pass `--no-streams` is not possible through `open`; run `tools/boot_rig.command --no-streams` by hand.
+- Opt out: `launchctl bootout gui/$(id -u)/com.obs-shaders.rig`. By hand without the streams:
+  `tools/boot_rig.command --no-streams`.
 
 ## Sidecar iPad after a restart (`tools/sidecar/`)
 
