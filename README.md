@@ -253,6 +253,21 @@ minutes. The login agent `~/Library/LaunchAgents/com.obs-shaders.shares.plist` (
 `tools/`) and `launch_dual.sh` run it; log `/tmp/mount_shares.log`. If the Studio's file
 sharing does not answer (port 445 timing out, seen 2026-11-27), toggle File Sharing on the Studio.
 
+## Unattended start after a power cycle (`tools/boot_rig.command`)
+
+A launch agent (`tools/com.obs-shaders.rig.plist`, copied to `~/Library/LaunchAgents`) opens
+`tools/boot_rig.command` in Terminal at login. It waits for the network, runs `./launch_dual.sh`,
+starts the control bridge, starts the Twitch stream, creates the YouTube broadcast and starts its
+watchdog. It does nothing if main OBS is already running. Log: `/tmp/boot_rig.log`.
+
+- It runs through Terminal so the daemons keep Terminal's privacy grants (microphone for the OWL,
+  local network for the Pis).
+- The Mac must log in by itself (automatic login is on) and power up by itself after an outage:
+  `sudo pmset -a autorestart 1`.
+- YouTube needs a valid login; if `go-live` fails the script posts a notification and carries on.
+- Opt out: `launchctl bootout gui/$(id -u)/com.obs-shaders.rig`. Without streams: edit the plist
+  to pass `--no-streams` is not possible through `open`; run `tools/boot_rig.command --no-streams` by hand.
+
 ## Sidecar iPad after a restart (`tools/sidecar/`)
 
 Since 2026-12-09 the login agent also re-runs every 2 minutes and reconnects the iPad if the
