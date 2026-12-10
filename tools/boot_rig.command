@@ -25,6 +25,16 @@ say "=== boot_rig: bringing the rig up ==="
 # 1. network (the relays, the Pis and the shares all need it); carry on regardless after 2 min
 for _ in $(seq 1 60); do ping -c1 -t2 192.168.50.1 >/dev/null 2>&1 && break; sleep 2; done
 sleep 15   # let USB capture devices, the camera extensions and Sidecar settle
+# OBS must start AFTER the displays are in place: on 2026-12-10 main came up before the Sidecar
+# display had connected and could then create no new GL view at all (every projector and
+# preview opened later stayed gray: "Failed to create pixel format"). Wait up to 2 min for it.
+for _ in $(seq 1 24); do
+  system_profiler SPDisplaysDataType 2>/dev/null | grep -q "Sidecar Display" && break
+  "$HERE/tools/sidecar/sidecar" connect --wait 5 >/dev/null 2>&1 || true
+  sleep 5
+done
+system_profiler SPDisplaysDataType 2>/dev/null | grep -q "Sidecar Display" && say "Sidecar display present" || say "no Sidecar display: starting anyway"
+sleep 5
 
 # 2. OBS instances + daemons
 say "launch_dual.sh"
