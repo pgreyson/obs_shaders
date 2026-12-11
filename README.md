@@ -195,6 +195,19 @@ Settings > switch on "Rig Control Local CA".
 - Changes are saved into the scene collection a few seconds after the last touch.
 - No login: anyone on the network can move the controls.
 
+### Depth scope
+
+The strip under the status pills shows where the lit picture actually sits in depth. The splat
+plugin histograms the baked depth of the frame it already has mapped (twice a second, no extra
+GPU work) into `/tmp/stereo_splat_field.json`; `server.py` relays it to the pages.
+
+- Horizontal axis: px of disparity relative to the global zero (far left, near right; ±160 px).
+- Green band: comfort zone, ±58 px (3 % of the eye width). Bars outside it are orange.
+- Outline: the container that Plane / Thickness / Anchor define. Bars: how the content fills it.
+- Ticks and read-out: 5th, 50th and 95th percentile (far / mid / near) and their spread.
+
+The edge vignette is not included, and black pixels are ignored.
+
 ## Stereo regression suite (`tools/convergence_cases.py`)
 
 Every stereo defect that has been seen is kept as a focused test case, so a fix for one

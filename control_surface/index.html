@@ -115,6 +115,9 @@ main { padding: 12px 12px calc(40px + env(safe-area-inset-bottom)); max-width: 1
 .btn { padding: 11px 16px; border-radius: 10px; background: var(--panel2); font-weight: 600; }
 .btn.pri { background: var(--accent-dim); }
 .btn:active { filter: brightness(1.4); }
+#scopebox { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; }
+#scope { flex: 1; min-width: 0; height: 56px; border-radius: 6px; background: #0a0c0f; }
+#scopetxt { font: 12px/1.35 ui-monospace, Menlo, monospace; color: var(--dim); white-space: pre; min-width: 132px; }
 #empty { color: var(--dim); padding: 40px 10px; text-align: center; }
 </style>
 </head>
@@ -132,6 +135,10 @@ main { padding: 12px 12px calc(40px + env(safe-area-inset-bottom)); max-width: 1
     <button class="pill" id="full">Full screen</button>
     <button class="pill" id="legacy">Legacy</button>
     <button class="pill" id="reload">Reload</button>
+  </div>
+  <div id="scopebox" style="display:none">
+    <canvas id="scope" height="56"></canvas>
+    <div id="scopetxt"></div>
   </div>
   <div class="tabs" id="tabs"></div>
 </header>
@@ -169,10 +176,48 @@ function connect() {
     else if (m.t === "en") { const f = filt.get(K(m.s, m.f)); if (f) f.on = m.on; const c = cards.get(K(m.s, m.f)); if (c) c.setOn(m.on); }
     else if (m.t === "item") { const l = (model ? model.layers : []).find((x) => x.scene === m.scene && x.id === m.id); if (l) l.on = m.on;
       const c = layerSw.get(K(m.scene, m.id)); if (c) c(m.on); }
+    else if (m.t === "field") drawScope(m);
     else if (m.t === "status") setLink(m);
     else if (m.t === "saved") flashSaved();
     else if (m.t === "err") console.warn(m.msg);
   };
+}
+
+// Depth scope: histogram of where the lit picture sits, in px of disparity relative to the
+// global zero (0 = the relaxed plane, + = toward you). Green band = comfort zone (3 % of the
+// eye width each way). The outline is the container the splat's plane/thickness/anchor define;
+// the bars are how the content fills it. Ticks: 5th, 50th and 95th percentile.
+const SCOPE_RANGE = 160, SCOPE_COMFORT = 58;
+let scopeT = 0;
+function drawScope(m) {
+  const box = $("#scopebox"), cv = $("#scope");
+  box.style.display = "flex"; clearTimeout(scopeT); scopeT = setTimeout(() => { box.style.display = "none"; }, 6000);
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const X = (px) => W * (0.5 + px / (2 * SCOPE_RANGE));            // far left, near right
+  const D = (d) => m.plane_px + m.thickness_px * (d - m.anchor) - m.zero_px;
+  g.fillStyle = "rgba(60,200,120,.13)"; g.fillRect(X(-SCOPE_COMFORT), 0, X(SCOPE_COMFORT) - X(-SCOPE_COMFORT), H);
+  g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(X(0) + .5, 0); g.lineTo(X(0) + .5, H); g.stroke();
+  const n = m.bins.length, tot = m.lit || 1, peak = Math.max(1, ...m.bins);
+  const x0 = X(D(0)), x1 = X(D(1)), bw = Math.max(1.5, (x1 - x0) / n);
+  g.strokeStyle = "rgba(255,255,255,.28)"; g.strokeRect(Math.min(x0, x1) + .5, 2.5, Math.max(2, Math.abs(x1 - x0)), H - 5);
+  let acc = 0; const pc = {};
+  for (let i = 0; i < n; i++) {
+    const c = m.bins[i], d = (i + .5) / n, px = D(d);
+    for (const q of [0.05, 0.5, 0.95]) if (pc[q] == null && acc + c >= q * tot) pc[q] = px;
+    acc += c;
+    if (!c) continue;
+    const h = Math.max(1, (H - 8) * Math.sqrt(c / peak));
+    g.fillStyle = Math.abs(px) <= SCOPE_COMFORT ? "#7fd4a0" : "#e8a04a";
+    g.fillRect(X(px) - bw / 2, H - 3 - h, bw, h);
+  }
+  g.fillStyle = "#fff";
+  for (const q of [0.05, 0.5, 0.95]) if (pc[q] != null) g.fillRect(X(pc[q]) - (q === 0.5 ? 1 : .5), 0, q === 0.5 ? 2 : 1, 7);
+  const f = (v) => (v == null ? "  –" : (v >= 0 ? "+" : "") + v.toFixed(0)).padStart(4);
+  $("#scopetxt").textContent = m.lit < 50 ? "no lit picture" :
+    `far ${f(pc[0.05])}  mid ${f(pc[0.5])}  near ${f(pc[0.95])}\nspread ${(pc[0.95] - pc[0.05]).toFixed(0).padStart(3)} px  lit ${(100 * m.lit / m.n).toFixed(0)}%`;
 }
 
 function setLink(st) {

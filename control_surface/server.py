@@ -23,6 +23,7 @@ import asyncio
 import base64
 import contextlib
 import json
+import os
 import re
 import shutil
 import socket
@@ -572,6 +573,29 @@ class Surface:
                 for (src, flt), ks in batch.items():
                     await self.send_all({"t": "v", "s": src, "f": flt, "k": ks})
 
+    async def scope(self):
+        """Depth scope: the splat plugin writes a histogram of the picture's baked depth (lit
+        pixels only) to /tmp twice a second; pass it to the pages with the global zero, so
+        they can draw where the picture actually sits in depth. Idle while no page is open."""
+        path, last = "/tmp/stereo_splat_field.json", 0.0
+        while True:
+            await asyncio.sleep(0.5)
+            if not self.clients:
+                continue
+            try:
+                mt = os.path.getmtime(path)
+                if mt == last or time.time() - mt > 5:
+                    continue
+                last = mt
+                d = json.loads(open(path).read())
+                try:
+                    d["zero_px"] = float(json.loads((HERE / ".display_zero.json").read_text()).get("zero_px", 0))
+                except Exception:
+                    d["zero_px"] = 0.0
+                await self.send_all({"t": "field", **d})
+            except Exception:
+                pass
+
     async def saver(self):
         """Filter changes made over obs-websocket do not mark the collection changed, so OBS
         would not autosave them. Creating and removing a scratch scene does (same trick as
@@ -1003,7 +1027,7 @@ async def main():
                                                   ping_interval=20, ssl=ctx))
             log(f"                 https://{lan_address()}:{args.tls_port}/")
             await stack.enter_async_context(await asyncio.start_server(media_client, "0.0.0.0", args.tls_port + MEDIA_PORT_OFFSET, ssl=ctx))
-        await asyncio.gather(s.keeper(), s.writer(), s.pusher(), s.saver(), s.poller(), preview.run())
+        await asyncio.gather(s.keeper(), s.writer(), s.pusher(), s.saver(), s.poller(), s.scope(), preview.run())
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ analog content. Same depth test resolves folds (near wins).
 All constants mirror tools/stereo_oracle.py — change both together.
 */
 
+#include <stdio.h>
 #include <obs-module.h>
 #include <graphics/graphics.h>
 #include <plugin-support.h>
@@ -136,6 +137,7 @@ struct stereo_splat {
 			   on-demand/screenshot sources); false = one-frame
 			   latency, no GPU sync stall (live chains) */
 	int debug;      /* 0 off, 1 depth points, 2 input rgb, 3 input alpha */
+	int scope_tick; /* frame counter for the field scope (see field_scope) */
 };
 
 static const char *splat_get_name(void *unused)
@@ -558,6 +560,65 @@ static inline uint32_t vy_row(uint32_t out_row, uint32_t out_h,
 	return (uint32_t)sr;
 }
 
+/* Field scope: twice a second, histogram the baked depth of the LIT pixels of
+   the frame that is already mapped for the splat (no extra GPU work) and write
+   it, with the field parameters in force, to SCOPE_PATH. The control surface
+   draws it as "where the picture actually sits in depth": thickness_px is only
+   the size of the container, this is how the content fills it.
+   d = bake depth 0 (far) .. 1 (near); displayed disparity of d is
+   plane_px + thickness_px * (d - anchor), before the edge vignette. */
+#define SCOPE_PATH "/tmp/stereo_splat_field.json"
+#define SCOPE_BINS 64
+#define SCOPE_EVERY 15 /* frames */
+#define SCOPE_STRIDE 8 /* px, both axes */
+static void field_scope(struct stereo_splat *s, const uint8_t *px,
+			uint32_t linesize, uint32_t w, uint32_t h)
+{
+	if (++s->scope_tick < SCOPE_EVERY)
+		return;
+	s->scope_tick = 0;
+	uint32_t bins[SCOPE_BINS] = {0};
+	uint32_t n = 0, lit = 0;
+	for (uint32_t y = SCOPE_STRIDE / 2; y < h; y += SCOPE_STRIDE) {
+		const uint32_t *row =
+			(const uint32_t *)(px + (size_t)y * linesize);
+		for (uint32_t x = SCOPE_STRIDE / 2; x < w; x += SCOPE_STRIDE) {
+			uint32_t c = row[x]; /* GS_RGBA, little endian: A high */
+			n++;
+			/* black = nothing to fuse: not part of the field */
+			if ((c & 0xff) < 16 && ((c >> 8) & 0xff) < 16 &&
+			    ((c >> 16) & 0xff) < 16)
+				continue;
+			float d = 2.0f * ((float)(c >> 24) / 255.0f - 0.5f);
+			if (d < 0.0f)
+				d = 0.0f;
+			if (d > 1.0f)
+				d = 1.0f;
+			int b = (int)(d * (float)SCOPE_BINS);
+			if (b > SCOPE_BINS - 1)
+				b = SCOPE_BINS - 1;
+			bins[b]++;
+			lit++;
+		}
+	}
+	char buf[1024];
+	int k = snprintf(buf, sizeof(buf),
+			 "{\"n\":%u,\"lit\":%u,\"thickness_px\":%.2f,\"plane_px\":%.2f,"
+			 "\"anchor\":%.3f,\"vignette_pct\":%.1f,\"bins\":[",
+			 n, lit, s->thickness_px, s->plane_px, s->anchor,
+			 s->vignette_pct);
+	for (int i = 0; i < SCOPE_BINS && k < (int)sizeof(buf) - 16; i++)
+		k += snprintf(buf + k, sizeof(buf) - (size_t)k, "%s%u",
+			      i ? "," : "", bins[i]);
+	k += snprintf(buf + k, sizeof(buf) - (size_t)k, "]}\n");
+	FILE *f = fopen(SCOPE_PATH ".tmp", "w");
+	if (!f)
+		return;
+	fwrite(buf, 1, (size_t)k, f);
+	fclose(f);
+	rename(SCOPE_PATH ".tmp", SCOPE_PATH);
+}
+
 /* Stream the staged input into the active buffer's COLOR array:
    rgb = splat color, a = the bake's encoded depth (a = 0.5 + d/2). */
 static bool fill_colors(struct stereo_splat *s, bool warp, bool mesh,
@@ -568,6 +629,7 @@ static bool fill_colors(struct stereo_splat *s, bool warp, bool mesh,
 	/* map the surface staged LAST frame (no sync stall) */
 	if (!gs_stagesurface_map(s->stage[s->stage_idx ^ 1], &px, &linesize))
 		return false;
+	field_scope(s, px, linesize, w, h);
 
 	if (mesh) {
 		/* coarse mesh: one texel (depth in alpha) per vertex */
