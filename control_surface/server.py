@@ -392,6 +392,20 @@ class Surface:
                 return
             self.rebuild.set()
 
+    def range_source_changed(self, key, k):
+        """A setting that another slider takes its range from (the splat's budget -> plane and
+        thickness) has moved: rebuild the model so those sliders get the new range, once the
+        value has been still for 1.5 s (a rebuild re-renders the page, not during a drag)."""
+        if not any(q.get("max_from") == k or q.get("range_from") == k for q in self.schema.get(key, {}).values()):
+            return
+        self._range_t = stamp = time.monotonic()
+
+        async def later():
+            await asyncio.sleep(1.5)
+            if self._range_t == stamp:
+                self.rebuild.set()
+        asyncio.ensure_future(later())
+
     def absorb(self, key, st):
         """Settings read back from OBS -> queue what differs from what the pages have."""
         sch, cur = self.schema.get(key), self.values.get(key)
@@ -404,6 +418,7 @@ class Surface:
                 if cur.get(k) != v:
                     cur[k] = v
                     self.dirty.setdefault(key, {})[k] = v
+                    self.range_source_changed(key, k)
 
     async def poller(self):
         """obs-websocket 5.7 sends no event when filter SETTINGS change (only enable state),
@@ -497,6 +512,7 @@ class Surface:
             self.pending.setdefault(key, {})[m["k"]] = v
             self.values[key][m["k"]] = v
             self.wrote[(key, m["k"])] = time.monotonic()
+            self.range_source_changed(key, m["k"])
             if "cv" in p:
                 # tell the bridge, so the knob continues from this value instead of snapping back
                 self.to_bridge({"source": m["s"], "filter": m["f"], "property": m["k"], "value": v})

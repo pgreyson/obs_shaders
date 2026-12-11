@@ -617,8 +617,8 @@ native:
         info: "Warp mode only: the picture is moved on a mesh with one vertex every N px (1 = one per pixel). Colour is always full resolution; only the displacement gets coarser, which a smoothed depth field hides. At 4 the splat costs main about 3 ms a frame less than at 1 (measured 2026-11-21: 30 to 26.7 ms with all layers on). Use 1 with Field smoothing at 0 if depth edges must be pixel-exact."
       - key: plane_px
         type: float
-        min: -300
-        max: 300
+        min: -600
+        max: 600
         step: 0.5
         default: 0
         label: Plane (px)
@@ -680,7 +680,7 @@ native:
       - key: budget_px
         type: float
         min: 0
-        max: 300
+        max: 600
         step: 1
         default: 0
         label: Convergence budget (px)
