@@ -668,6 +668,15 @@ native:
         label: Fit max stretch (x)
         section: Stereo field
         info: "Limit on how far Fit to content may stretch a nearly flat picture. A picture of one colour has only a few depth steps; stretched to the full Thickness it would break into visible planes. At 6, a picture using less than 1/6 of the colour wheel stays shallower than Thickness asks. Raise it for more depth from narrow palettes, lower it if you see stepping."
+      - key: fit_overshoot_pct
+        type: float
+        min: 0
+        max: 100
+        step: 1
+        default: 15
+        label: Fit overshoot (%)
+        section: Stereo field
+        info: "With Fit to content on, how far the odd pixels outside the picture's main range may sit beyond the field, as a percentage of Thickness. The picture's 5th to 95th percentile fills the field exactly; the remaining few percent (specks of other colours, brief flashes) are compressed so they never pass this distance in front of or behind it. 0 = pinned to the field's edges, 15 = a little room, 100 = up to one more Thickness away."
       - key: budget_px
         type: float
         min: 0

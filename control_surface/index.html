@@ -198,7 +198,10 @@ function drawScope(m) {
   const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
   const X = (px) => W * (0.5 + px / (2 * SCOPE_RANGE));            // far left, near right
   const sc = m.synth_scale || 1;     // the pillar box squeezes the synth, and its disparity with it
-  const D = (d) => (m.plane_px + m.thickness_px * (d - m.anchor)) * sc - m.zero_px;
+  const lim = (d) => { const M = m.lim_m || 0; if (M <= 0) return d;      // the shader's soft limit on outliers
+    if (d > m.lim_hi) { const x = d - m.lim_hi; return m.lim_hi + M * x / (M + x); }
+    if (d < m.lim_lo) { const x = m.lim_lo - d; return m.lim_lo - M * x / (M + x); } return d; };
+  const D = (d) => (m.plane_px + m.thickness_px * (lim(d) - m.anchor)) * sc - m.zero_px;
   g.fillStyle = "rgba(150,190,255,.16)"; g.fillRect(X(-SCOPE_COMFORT), 0, X(SCOPE_COMFORT) - X(-SCOPE_COMFORT), H);
   g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(X(0) + .5, 0); g.lineTo(X(0) + .5, H); g.stroke();

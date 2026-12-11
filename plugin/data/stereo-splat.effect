@@ -48,6 +48,9 @@ uniform float shift0;    // per-eye constant shift (source u)
 
 uniform float anchor_d;  // anchor depth (0 back .. 1 front): what the vignette flattens to
 uniform float vig_w;     // depth vignette ramp width, fraction of the visible frame (0 = off)
+uniform float lim_lo;    // soft limit range, bake depth units (see lim())
+uniform float lim_hi;
+uniform float lim_m;     // how far past the range depths may end up (0 = off)
 uniform float out_rows;  // rows in the vertex grid (output height incl. supersampling)
 uniform float smooth_sigma; // field smoothing sigma (source px, 0 = off)
 uniform float2 smooth_step; // one texel along the blur axis (uv)
@@ -111,9 +114,26 @@ float vignette(float u, float row)
 	float a = clamp(hx / vig_w, 0.0, 1.0);
 	return a * a * (3.0 - 2.0 * a);
 }
+// SOFT LIMIT (fit to content; lim_m = 0 = off): depths outside [lim_lo, lim_hi]
+// (the picture's 5..95 % range that the field was fitted to) are compressed so
+// they approach, and never pass, lim_m beyond the range. Without it the few
+// percent of pixels in other colours are stretched by the same gain as the
+// picture and land hundreds of px in front of or behind the field.
+float lim(float d)
+{
+	if (lim_m <= 0.0)
+		return d;
+	float hi = d - lim_hi;
+	float lo = lim_lo - d;
+	if (hi > 0.0)
+		return lim_hi + lim_m * hi / (lim_m + hi);
+	if (lo > 0.0)
+		return lim_lo - lim_m * lo / (lim_m + lo);
+	return d;
+}
 float shape(float d, float u, float row)
 {
-	return anchor_d + (d * edge_taper(u) - anchor_d) * vignette(u, row);
+	return anchor_d + (lim(d) * edge_taper(u) - anchor_d) * vignette(u, row);
 }
 
 // Oracle vertical crop (needed only for the warp fragment uv; the splat

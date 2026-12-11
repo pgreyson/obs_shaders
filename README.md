@@ -202,7 +202,9 @@ sliver of it, differently on every patch. With **Fit to content** on, the plugin
 5th..95th percentile of the lit pixels' depth (6 Hz, from the frame it already maps) and applies
 the same three controls to that range: Thickness = the actual spread, Plane = where the
 picture's anchor point sits. `fit_follow_s` smooths the measurement so the field drifts instead
-of pumping; `fit_max_gain` caps the stretch of a nearly flat picture. The budget clamp, the
+of pumping; `fit_max_gain` caps the stretch of a nearly flat picture; `fit_overshoot_pct` is a
+soft limit on the outliers (the few percent outside the fitted range would otherwise be
+stretched by the same gain and land hundreds of px away). The budget clamp, the
 global zero and CV channel 0 work unchanged.
 
 ### Depth scope

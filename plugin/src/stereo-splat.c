@@ -60,6 +60,9 @@ struct stereo_splat {
 	gs_eparam_t *p_inset;
 	gs_eparam_t *p_anchor_d;
 	gs_eparam_t *p_vig_w;
+	gs_eparam_t *p_lim_lo;
+	gs_eparam_t *p_lim_hi;
+	gs_eparam_t *p_lim_m;
 	gs_eparam_t *p_out_rows;
 	gs_eparam_t *p_smooth_sigma;
 	gs_eparam_t *p_smooth_step;
@@ -164,6 +167,9 @@ struct stereo_splat {
 	bool q_valid;
 	uint64_t q_time_ns;
 	float eff_T, eff_A;
+	float fit_overshoot; /* how far outliers may sit past the fitted
+				range, fraction of thickness (soft limit) */
+	float lim_lo, lim_hi, lim_m; /* shader soft limit, bake depth units */
 };
 
 static const char *splat_get_name(void *unused)
@@ -203,6 +209,9 @@ static void splat_update(void *data, obs_data_t *settings)
 	s->fit_max_gain = (float)obs_data_get_double(settings, "fit_max_gain");
 	if (s->fit_max_gain < 1.0f)
 		s->fit_max_gain = 1.0f;
+	s->fit_overshoot =
+		(float)obs_data_get_double(settings, "fit_overshoot_pct") /
+		100.0f;
 	/* CONVERGENCE BUDGET (0 = off). The largest disparity, in canvas px,
 	   that any part of the field may have in front of or behind the
 	   screen, and so also the largest total depth. Thickness is clamped to
@@ -257,6 +266,7 @@ static void splat_defaults(obs_data_t *settings)
 	obs_data_set_default_bool(settings, "fit", false);
 	obs_data_set_default_double(settings, "fit_follow_s", 5.0);
 	obs_data_set_default_double(settings, "fit_max_gain", 6.0);
+	obs_data_set_default_double(settings, "fit_overshoot_pct", 15.0);
 	obs_data_set_default_double(settings, "budget_px", 0.0);
 	obs_data_set_default_double(settings, "anchor", 1.0);
 	obs_data_set_default_double(settings, "frame_inset_px", 48.0);
@@ -297,6 +307,9 @@ static obs_properties_t *splat_properties(void *data)
 	obs_properties_add_float_slider(props, "fit_max_gain",
 					obs_module_text("FitMaxGain"), 1.0,
 					20.0, 0.5);
+	obs_properties_add_float_slider(props, "fit_overshoot_pct",
+					obs_module_text("FitOvershoot"), 0.0,
+					100.0, 1.0);
 	obs_properties_add_float_slider(props, "vignette_pct",
 					obs_module_text("DepthVignette"), 0.0,
 					50.0, 0.5);
@@ -403,6 +416,12 @@ static void *splat_create(obs_data_t *settings, obs_source_t *context)
 	s->p_inset = gs_effect_get_param_by_name(s->effect, "inset");
 	s->p_anchor_d = gs_effect_get_param_by_name(s->effect, "anchor_d");
 	s->p_vig_w = gs_effect_get_param_by_name(s->effect, "vig_w");
+	s->p_lim_lo =
+		gs_effect_get_param_by_name(s->effect, "lim_lo");
+	s->p_lim_hi =
+		gs_effect_get_param_by_name(s->effect, "lim_hi");
+	s->p_lim_m =
+		gs_effect_get_param_by_name(s->effect, "lim_m");
 	s->p_out_rows = gs_effect_get_param_by_name(s->effect, "out_rows");
 	s->p_smooth_sigma =
 		gs_effect_get_param_by_name(s->effect, "smooth_sigma");
@@ -620,6 +639,9 @@ static void field_effective(struct stereo_splat *s)
 {
 	s->eff_T = s->thickness_px;
 	s->eff_A = s->anchor;
+	s->lim_lo = 0.0f;
+	s->lim_hi = 1.0f;
+	s->lim_m = 0.0f;
 	if (!s->fit || !s->q_valid)
 		return;
 	float spread = s->q95 - s->q5;
@@ -633,6 +655,11 @@ static void field_effective(struct stereo_splat *s)
 	        = plane + (T/spread) * (d - (lo + anchor*spread)) */
 	s->eff_T = s->thickness_px / spread;
 	s->eff_A = lo + s->anchor * spread;
+	s->lim_lo = lo;
+	s->lim_hi = lo + spread;
+	/* never 0 with fit on: 0 would switch the limit off entirely */
+	s->lim_m = (s->fit_overshoot > 0.002f ? s->fit_overshoot : 0.002f) *
+		   spread;
 }
 
 static float hist_quantile(const uint32_t *bins, uint32_t total, float q)
@@ -707,10 +734,11 @@ static void field_scope(struct stereo_splat *s, const uint8_t *px,
 			 "{\"n\":%u,\"lit\":%u,\"thickness_px\":%.2f,\"plane_px\":%.2f,"
 			 "\"anchor\":%.4f,\"vignette_pct\":%.1f,\"fit\":%d,"
 			 "\"set_thickness_px\":%.2f,\"set_anchor\":%.3f,"
-			 "\"q5\":%.4f,\"q50\":%.4f,\"q95\":%.4f,\"bins\":[",
+			 "\"q5\":%.4f,\"q50\":%.4f,\"q95\":%.4f,"
+			 "\"lim_lo\":%.4f,\"lim_hi\":%.4f,\"lim_m\":%.4f,\"bins\":[",
 			 n, lit, s->eff_T, s->plane_px, s->eff_A, s->vignette_pct,
 			 s->fit ? 1 : 0, s->thickness_px, s->anchor, s->q5,
-			 s->q50, s->q95);
+			 s->q50, s->q95, s->lim_lo, s->lim_hi, s->lim_m);
 	for (int i = 0; i < SCOPE_BINS && k < (int)sizeof(buf) - 16; i++) {
 		uint32_t c = 0;
 		for (int j = 0; j < STAT_BINS / SCOPE_BINS; j++)
@@ -1039,6 +1067,9 @@ static void splat_render(void *data, gs_effect_t *unused_effect)
 					    s->window ? 1.0f : 0.0f);
 			gs_effect_set_float(s->p_convergence, disp_s0);
 			gs_effect_set_float(s->p_anchor_d, s->eff_A);
+			gs_effect_set_float(s->p_lim_lo, s->lim_lo);
+			gs_effect_set_float(s->p_lim_hi, s->lim_hi);
+			gs_effect_set_float(s->p_lim_m, s->lim_m);
 			gs_effect_set_float(s->p_vig_w,
 					    s->vignette_pct * 0.01f);
 			gs_effect_set_float(s->p_out_rows, (float)out_h);
