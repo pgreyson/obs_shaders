@@ -229,7 +229,17 @@ static void splat_update(void *data, obs_data_t *settings)
 			s->thickness_px = budget;
 		if (s->thickness_px < 0.0f)
 			s->thickness_px = 0.0f;
-		float lo = -budget + a * s->thickness_px;
+		/* the far side has its own, usually much closer, wall: past
+		   the parallel-eyes point the viewer would have to diverge
+		   (calibrated 2026-12-10 in the Viture: -50 far, +500 near) */
+		float far_px = (float)obs_data_get_double(settings, "far_px");
+		if (far_px < -budget)
+			far_px = -budget;
+		if (far_px > 0.0f)
+			far_px = 0.0f;
+		if (s->thickness_px > budget - far_px)
+			s->thickness_px = budget - far_px;
+		float lo = far_px + a * s->thickness_px;
 		float hi = budget - (1.0f - a) * s->thickness_px;
 		if (s->plane_px < lo)
 			s->plane_px = lo;
@@ -268,6 +278,7 @@ static void splat_defaults(obs_data_t *settings)
 	obs_data_set_default_double(settings, "fit_max_gain", 6.0);
 	obs_data_set_default_double(settings, "fit_overshoot_pct", 15.0);
 	obs_data_set_default_double(settings, "budget_px", 0.0);
+	obs_data_set_default_double(settings, "far_px", -600.0);
 	obs_data_set_default_double(settings, "anchor", 1.0);
 	obs_data_set_default_double(settings, "frame_inset_px", 48.0);
 	obs_data_set_default_double(settings, "vignette_pct", 0.0);
@@ -291,6 +302,9 @@ static obs_properties_t *splat_properties(void *data)
 	obs_properties_add_float_slider(props, "budget_px",
 					obs_module_text("Budget"), 0.0, 300.0,
 					1.0);
+	obs_properties_add_float_slider(props, "far_px",
+					obs_module_text("FarLimit"), -600.0,
+					0.0, 0.5);
 	obs_properties_add_float_slider(props, "plane_px",
 					obs_module_text("Plane"), -300.0,
 					300.0, 0.5);

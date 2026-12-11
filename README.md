@@ -213,11 +213,16 @@ The strip under the status pills shows where the lit picture actually sits in de
 plugin histograms the baked depth of the frame it already has mapped (twice a second, no extra
 GPU work) into `/tmp/stereo_splat_field.json`; `server.py` relays it to the pages.
 
-- Horizontal axis: px of disparity relative to the global zero (far left, near right; ±160 px).
-- Pale band: comfort zone, ±58 px (3 % of the eye width). Bars inside it are sky blue, outside
-  orange (a red-green-safe pair). Cameras: stage yellow "S", room white "R".
-- Outline (dashed; solid with Fit on): the field that Plane / Thickness / Anchor define. Bars: how the content fills it.
+- Horizontal axis: px of displayed disparity, far left, near right; 0 = both eyes identical.
+- Pale band: the comfortable range calibrated in the glasses, stored in
+  `control_surface/.comfort.json` (2026-12-10, Viture: -40 to +400 displayed = splat Plane -50
+  to +500 under the 0.8 pillar box). Bars inside it are sky blue, outside orange (a
+  red-green-safe pair), and the read-out says OUT. The splat enforces the same range with
+  `far_px` and `budget_px`.
+- Outline (dashed; solid with Fit on): the field that Plane / Thickness / Anchor define.
+  Bars: how the content fills it. Small triangle: the global zero.
 - Ticks and read-out: 5th, 50th and 95th percentile (far / mid / near) and their spread.
+- Cameras: stage yellow "S", room white "R".
 
 The edge vignette is not included, and black pixels are ignored. The synth's figures are scaled
 by the `pillar box` squeeze, which shrinks its disparity along with its width.

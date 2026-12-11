@@ -615,6 +615,11 @@ class Surface:
                                    for k, v in lay.get("layers", {}).items()}
                 except Exception:
                     d["synth_scale"], d["layers"] = 1.0, {}
+                try:    # comfortable range calibrated in the glasses, displayed px
+                    cf = json.loads((HERE / ".comfort.json").read_text())
+                    d["comfort"] = {"far": float(cf["far_px"]), "near": float(cf["near_px"])}
+                except Exception:
+                    pass
                 await self.send_all({"t": "field", **d})
             except Exception:
                 pass

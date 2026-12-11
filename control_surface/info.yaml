@@ -677,6 +677,15 @@ native:
         label: Fit overshoot (%)
         section: Stereo field
         info: "With Fit to content on, how far the odd pixels outside the picture's main range may sit beyond the field, as a percentage of Thickness. The picture's 5th to 95th percentile fills the field exactly; the remaining few percent (specks of other colours, brief flashes) are compressed so they never pass this distance in front of or behind it. 0 = pinned to the field's edges, 15 = a little room, 100 = up to one more Thickness away."
+      - key: far_px
+        type: float
+        min: -600
+        max: 0
+        step: 0.5
+        default: -600
+        label: Far limit (px)
+        section: Stereo field
+        info: "How far behind the screen plane the synth field may go. The far side has a hard wall: past the point where your eyes are parallel they would have to turn outward, which is uncomfortable at once. Calibrated in the Viture on 2026-12-10 at -50. Plane and Thickness stop here on the far side, and at the Convergence budget on the near side."
       - key: budget_px
         type: float
         min: 0

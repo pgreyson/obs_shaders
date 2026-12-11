@@ -1,0 +1,6 @@
+{
+ "far_px": -40.0,
+ "near_px": 400.0,
+ "calibrated": "2026-12-10",
+ "note": "Displayed disparity, canvas px (0 = identical eyes, + toward viewer). Viture, flat random-dot field with the floating window on: comfortable from splat Plane -50 to +500, with the pillar box squeeze at 0.8 (x0.8 = these values)."
+}
