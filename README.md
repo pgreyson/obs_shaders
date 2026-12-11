@@ -195,6 +195,16 @@ Settings > switch on "Rig Control Local CA".
 - Changes are saved into the scene collection a few seconds after the last touch.
 - No login: anyone on the network can move the controls.
 
+### Fit to content (splat `fit`, `fit_follow_s`, `fit_max_gain`)
+
+Plane / Thickness / Anchor describe a container for bake depths 0..1; a picture usually fills a
+sliver of it, differently on every patch. With **Fit to content** on, the plugin measures the
+5th..95th percentile of the lit pixels' depth (6 Hz, from the frame it already maps) and applies
+the same three controls to that range: Thickness = the actual spread, Plane = where the
+picture's anchor point sits. `fit_follow_s` smooths the measurement so the field drifts instead
+of pumping; `fit_max_gain` caps the stretch of a nearly flat picture. The budget clamp, the
+global zero and CV channel 0 work unchanged.
+
 ### Depth scope
 
 The strip under the status pills shows where the lit picture actually sits in depth. The splat

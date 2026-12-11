@@ -31,6 +31,7 @@ All constants mirror tools/stereo_oracle.py — change both together.
 #include <graphics/graphics.h>
 #include <plugin-support.h>
 #include <math.h>
+#include <util/platform.h>
 
 #define PIC_LO 0.010f
 #define PIC_HI 0.985f
@@ -138,6 +139,31 @@ struct stereo_splat {
 			   latency, no GPU sync stall (live chains) */
 	int debug;      /* 0 off, 1 depth points, 2 input rgb, 3 input alpha */
 	int scope_tick; /* frame counter for the field scope (see field_scope) */
+	int scope_writes;
+
+	/* Fit to content. thickness_px / plane_px / anchor describe a CONTAINER
+	   for bake depths 0..1, but a picture usually occupies a small part of
+	   that range, so the same settings give a different field on every
+	   patch. With fit on, the same three controls are applied to the
+	   measured content instead: [q5, q95] of the lit pixels' depth takes
+	   the place of [0, 1], i.e.
+	       D(d) = plane_px + thickness_px * (d - q5) / (q95 - q5)
+	                       - thickness_px * anchor
+	   so thickness_px is the actual 5th..95th percentile spread and
+	   plane_px is where the anchor point of the CONTENT sits. The stretch
+	   1 / (q95 - q5) is capped at fit_max_gain (a nearly flat picture has
+	   only a few 8-bit depth levels to stretch; past the cap it stays
+	   shallower than asked rather than breaking into planes). q5/q95 follow
+	   the picture with time constant fit_follow_s so the field drifts
+	   instead of pumping. eff_T / eff_A are the container values actually
+	   rendered (== thickness_px / anchor when fit is off). */
+	bool fit;
+	float fit_follow_s;
+	float fit_max_gain;
+	float q5, q50, q95; /* smoothed quantiles of lit depth, 0..1 */
+	bool q_valid;
+	uint64_t q_time_ns;
+	float eff_T, eff_A;
 };
 
 static const char *splat_get_name(void *unused)
@@ -172,6 +198,11 @@ static void splat_update(void *data, obs_data_t *settings)
 	s->thickness_px = (float)obs_data_get_double(settings, "thickness_px");
 	s->plane_px = (float)obs_data_get_double(settings, "plane_px");
 	s->anchor = (float)obs_data_get_double(settings, "anchor");
+	s->fit = obs_data_get_bool(settings, "fit");
+	s->fit_follow_s = (float)obs_data_get_double(settings, "fit_follow_s");
+	s->fit_max_gain = (float)obs_data_get_double(settings, "fit_max_gain");
+	if (s->fit_max_gain < 1.0f)
+		s->fit_max_gain = 1.0f;
 	/* CONVERGENCE BUDGET (0 = off). The largest disparity, in canvas px,
 	   that any part of the field may have in front of or behind the
 	   screen, and so also the largest total depth. Thickness is clamped to
@@ -223,6 +254,9 @@ static void splat_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_double(settings, "thickness_px", 30.0);
 	obs_data_set_default_double(settings, "plane_px", 0.0);
+	obs_data_set_default_bool(settings, "fit", false);
+	obs_data_set_default_double(settings, "fit_follow_s", 5.0);
+	obs_data_set_default_double(settings, "fit_max_gain", 6.0);
 	obs_data_set_default_double(settings, "budget_px", 0.0);
 	obs_data_set_default_double(settings, "anchor", 1.0);
 	obs_data_set_default_double(settings, "frame_inset_px", 48.0);
@@ -256,6 +290,13 @@ static obs_properties_t *splat_properties(void *data)
 	obs_properties_add_float_slider(props, "anchor",
 					obs_module_text("Anchor"), 0.0, 1.0,
 					0.01);
+	obs_properties_add_bool(props, "fit", obs_module_text("FitContent"));
+	obs_properties_add_float_slider(props, "fit_follow_s",
+					obs_module_text("FitFollow"), 0.0,
+					30.0, 0.5);
+	obs_properties_add_float_slider(props, "fit_max_gain",
+					obs_module_text("FitMaxGain"), 1.0,
+					20.0, 0.5);
 	obs_properties_add_float_slider(props, "vignette_pct",
 					obs_module_text("DepthVignette"), 0.0,
 					50.0, 0.5);
@@ -569,15 +610,50 @@ static inline uint32_t vy_row(uint32_t out_row, uint32_t out_h,
    plane_px + thickness_px * (d - anchor), before the edge vignette. */
 #define SCOPE_PATH "/tmp/stereo_splat_field.json"
 #define SCOPE_BINS 64
-#define SCOPE_EVERY 15 /* frames */
+#define STAT_BINS 256
+#define STAT_EVERY 5   /* frames between measurements (6 Hz at 30 fps) */
+#define SCOPE_WRITE 3  /* measurements between file writes (2 Hz) */
 #define SCOPE_STRIDE 8 /* px, both axes */
+
+/* effective container: what the shader is given this frame */
+static void field_effective(struct stereo_splat *s)
+{
+	s->eff_T = s->thickness_px;
+	s->eff_A = s->anchor;
+	if (!s->fit || !s->q_valid)
+		return;
+	float spread = s->q95 - s->q5;
+	float min_spread = 1.0f / s->fit_max_gain;
+	float lo = s->q5;
+	if (spread < min_spread) { /* capped: stretch about the middle */
+		lo = 0.5f * (s->q5 + s->q95) - 0.5f * min_spread;
+		spread = min_spread;
+	}
+	/* D(d) = plane + T*((d - lo)/spread - anchor)
+	        = plane + (T/spread) * (d - (lo + anchor*spread)) */
+	s->eff_T = s->thickness_px / spread;
+	s->eff_A = lo + s->anchor * spread;
+}
+
+static float hist_quantile(const uint32_t *bins, uint32_t total, float q)
+{
+	float want = q * (float)total, acc = 0.0f;
+	for (int i = 0; i < STAT_BINS; i++) {
+		float c = (float)bins[i];
+		if (acc + c >= want && c > 0.0f)
+			return ((float)i + (want - acc) / c) / (float)STAT_BINS;
+		acc += c;
+	}
+	return 1.0f;
+}
+
 static void field_scope(struct stereo_splat *s, const uint8_t *px,
 			uint32_t linesize, uint32_t w, uint32_t h)
 {
-	if (++s->scope_tick < SCOPE_EVERY)
+	if (++s->scope_tick < STAT_EVERY)
 		return;
 	s->scope_tick = 0;
-	uint32_t bins[SCOPE_BINS] = {0};
+	uint32_t bins[STAT_BINS] = {0};
 	uint32_t n = 0, lit = 0;
 	for (uint32_t y = SCOPE_STRIDE / 2; y < h; y += SCOPE_STRIDE) {
 		const uint32_t *row =
@@ -594,22 +670,54 @@ static void field_scope(struct stereo_splat *s, const uint8_t *px,
 				d = 0.0f;
 			if (d > 1.0f)
 				d = 1.0f;
-			int b = (int)(d * (float)SCOPE_BINS);
-			if (b > SCOPE_BINS - 1)
-				b = SCOPE_BINS - 1;
+			int b = (int)(d * (float)STAT_BINS);
+			if (b > STAT_BINS - 1)
+				b = STAT_BINS - 1;
 			bins[b]++;
 			lit++;
 		}
 	}
-	char buf[1024];
+
+	/* smoothed quantiles (held while under 2 % of the frame is lit) */
+	uint64_t now = os_gettime_ns();
+	if (n > 0 && lit * 50 >= n) {
+		float q5 = hist_quantile(bins, lit, 0.05f);
+		float q50 = hist_quantile(bins, lit, 0.50f);
+		float q95 = hist_quantile(bins, lit, 0.95f);
+		float a = 1.0f;
+		if (s->q_valid && s->fit_follow_s > 0.0f) {
+			float dt = (float)(now - s->q_time_ns) * 1e-9f;
+			if (dt < 0.0f || dt > 2.0f)
+				dt = 2.0f;
+			a = 1.0f - expf(-dt / s->fit_follow_s);
+		}
+		s->q5 += a * (q5 - s->q5);
+		s->q50 += a * (q50 - s->q50);
+		s->q95 += a * (q95 - s->q95);
+		s->q_valid = true;
+	}
+	s->q_time_ns = now;
+
+	if (++s->scope_writes < SCOPE_WRITE)
+		return;
+	s->scope_writes = 0;
+	field_effective(s);
+	char buf[1280];
 	int k = snprintf(buf, sizeof(buf),
 			 "{\"n\":%u,\"lit\":%u,\"thickness_px\":%.2f,\"plane_px\":%.2f,"
-			 "\"anchor\":%.3f,\"vignette_pct\":%.1f,\"bins\":[",
-			 n, lit, s->thickness_px, s->plane_px, s->anchor,
-			 s->vignette_pct);
-	for (int i = 0; i < SCOPE_BINS && k < (int)sizeof(buf) - 16; i++)
+			 "\"anchor\":%.4f,\"vignette_pct\":%.1f,\"fit\":%d,"
+			 "\"set_thickness_px\":%.2f,\"set_anchor\":%.3f,"
+			 "\"q5\":%.4f,\"q50\":%.4f,\"q95\":%.4f,\"bins\":[",
+			 n, lit, s->eff_T, s->plane_px, s->eff_A, s->vignette_pct,
+			 s->fit ? 1 : 0, s->thickness_px, s->anchor, s->q5,
+			 s->q50, s->q95);
+	for (int i = 0; i < SCOPE_BINS && k < (int)sizeof(buf) - 16; i++) {
+		uint32_t c = 0;
+		for (int j = 0; j < STAT_BINS / SCOPE_BINS; j++)
+			c += bins[i * (STAT_BINS / SCOPE_BINS) + j];
 		k += snprintf(buf + k, sizeof(buf) - (size_t)k, "%s%u",
-			      i ? "," : "", bins[i]);
+			      i ? "," : "", c);
+	}
 	k += snprintf(buf + k, sizeof(buf) - (size_t)k, "]}\n");
 	FILE *f = fopen(SCOPE_PATH ".tmp", "w");
 	if (!f)
@@ -737,7 +845,8 @@ static void splat_render(void *data, gs_effect_t *unused_effect)
 	/* ---- pass 1a: field smoothing (blur of the baked depth in alpha,
 	   h then v; rgb untouched). Everything downstream reads the result
 	   as its input. ---- */
-	float sigma_eff = s->smooth_follow * fabsf(s->thickness_px) / 100.0f;
+	field_effective(s);
+	float sigma_eff = s->smooth_follow * fabsf(s->eff_T) / 100.0f;
 	if (sigma_eff < s->smooth_sigma)
 		sigma_eff = s->smooth_sigma;
 	if (sigma_eff > 80.0f)
@@ -811,8 +920,8 @@ static void splat_render(void *data, gs_effect_t *unused_effect)
 	float r_in = s->frame_inset_px / FIELD_EYE_PX;
 	float f0 = r_in * (PIC_HI - PIC_LO) / (1.0f + 2.0f * r_in);
 	float span_f = (PIC_HI - f0) - (PIC_LO + f0);
-	float disp_k = s->thickness_px * span_f / (2.0f * FIELD_EYE_PX);
-	float disp_s0 = (s->anchor * s->thickness_px - s->plane_px) * span_f /
+	float disp_k = s->eff_T * span_f / (2.0f * FIELD_EYE_PX);
+	float disp_s0 = (s->eff_A * s->eff_T - s->plane_px) * span_f /
 			(2.0f * FIELD_EYE_PX);
 	bool warp_mode = (s->mode == 1 && s->debug == 0);
 	bool mesh_mode = warp_mode && s->mesh_step > 1 && s->mesh_vb;
@@ -929,7 +1038,7 @@ static void splat_render(void *data, gs_effect_t *unused_effect)
 			gs_effect_set_float(s->p_window_on,
 					    s->window ? 1.0f : 0.0f);
 			gs_effect_set_float(s->p_convergence, disp_s0);
-			gs_effect_set_float(s->p_anchor_d, s->anchor);
+			gs_effect_set_float(s->p_anchor_d, s->eff_A);
 			gs_effect_set_float(s->p_vig_w,
 					    s->vignette_pct * 0.01f);
 			gs_effect_set_float(s->p_out_rows, (float)out_h);
@@ -965,6 +1074,8 @@ static void splat_render(void *data, gs_effect_t *unused_effect)
 		if (s->window) {
 			float d_edge = s->plane_px;
 			if (s->vignette_pct <= 0.0f) {
+				/* extremes of the field as SET (with fit on:
+				   of the content's 5..95 % range) */
 				float d_front = s->plane_px + s->thickness_px *
 								      (1.0f - s->anchor);
 				float d_back = s->plane_px -

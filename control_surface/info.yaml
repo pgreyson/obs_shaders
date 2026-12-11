@@ -644,6 +644,30 @@ native:
         label: Anchor
         section: Stereo field
         info: "Which depth holds still when Thickness changes. 1 = the front of the field stays at the plane and everything recedes behind it; 0 = the back stays and everything comes forward; 0.5 = the field opens equally both ways."
+      - key: fit
+        type: bool
+        default: false
+        label: Fit to content
+        section: Stereo field
+        info: "Makes Plane, Thickness and Anchor apply to the measured picture instead of to the full colour wheel. Off: Thickness is the size of a container for every possible colour, and a picture that uses a few colours fills only a sliver of it, differently on every patch. On: Thickness is the actual spread of the picture (5th to 95th percentile of its lit pixels), Plane is where the picture sits, and Anchor chooses which part of the picture stays put when Thickness moves (1 = its nearest part, 0 = its farthest). Watch the depth scope at the top of the page: with Fit on the bars fill the outline."
+      - key: fit_follow_s
+        type: float
+        min: 0
+        max: 30
+        step: 0.5
+        default: 5
+        label: Fit follow (s)
+        section: Stereo field
+        info: "How slowly Fit to content tracks changes in the picture. 0 = instantly (the field can pump when shapes come and go). 5 to 15 s = a brief flash barely moves the field and a lasting change is absorbed as a slow drift. It does not slow the sliders themselves."
+      - key: fit_max_gain
+        type: float
+        min: 1
+        max: 20
+        step: 0.5
+        default: 6
+        label: Fit max stretch (x)
+        section: Stereo field
+        info: "Limit on how far Fit to content may stretch a nearly flat picture. A picture of one colour has only a few depth steps; stretched to the full Thickness it would break into visible planes. At 6, a picture using less than 1/6 of the colour wheel stays shallower than Thickness asks. Raise it for more depth from narrow palettes, lower it if you see stepping."
       - key: budget_px
         type: float
         min: 0
