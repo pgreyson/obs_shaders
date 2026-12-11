@@ -212,8 +212,9 @@ plugin histograms the baked depth of the frame it already has mapped (twice a se
 GPU work) into `/tmp/stereo_splat_field.json`; `server.py` relays it to the pages.
 
 - Horizontal axis: px of disparity relative to the global zero (far left, near right; ±160 px).
-- Green band: comfort zone, ±58 px (3 % of the eye width). Bars outside it are orange.
-- Outline: the container that Plane / Thickness / Anchor define. Bars: how the content fills it.
+- Pale band: comfort zone, ±58 px (3 % of the eye width). Bars inside it are sky blue, outside
+  orange (a red-green-safe pair). Cameras: stage yellow "S", room white "R".
+- Outline (dashed; solid with Fit on): the field that Plane / Thickness / Anchor define. Bars: how the content fills it.
 - Ticks and read-out: 5th, 50th and 95th percentile (far / mid / near) and their spread.
 
 The edge vignette is not included, and black pixels are ignored. The synth's figures are scaled

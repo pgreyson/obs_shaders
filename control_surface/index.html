@@ -184,8 +184,9 @@ function connect() {
 }
 
 // Depth scope: histogram of where the lit picture sits, in px of disparity relative to the
-// global zero (0 = the relaxed plane, + = toward you). Green band = comfort zone (3 % of the
-// eye width each way). The outline is the container the splat's plane/thickness/anchor define;
+// global zero (0 = the relaxed plane, + = toward you). Pale band = comfort zone (3 % of the
+// eye width each way). Colours are a red-green-safe set (sky blue / orange / yellow / white),
+// and nothing is told by colour alone: position and the labels carry it too. The outline is the container the splat's plane/thickness/anchor define;
 // the bars are how the content fills it. Ticks: 5th, 50th and 95th percentile.
 const SCOPE_RANGE = 260, SCOPE_COMFORT = 58;
 let scopeT = 0;
@@ -198,7 +199,7 @@ function drawScope(m) {
   const X = (px) => W * (0.5 + px / (2 * SCOPE_RANGE));            // far left, near right
   const sc = m.synth_scale || 1;     // the pillar box squeezes the synth, and its disparity with it
   const D = (d) => (m.plane_px + m.thickness_px * (d - m.anchor)) * sc - m.zero_px;
-  g.fillStyle = "rgba(60,200,120,.13)"; g.fillRect(X(-SCOPE_COMFORT), 0, X(SCOPE_COMFORT) - X(-SCOPE_COMFORT), H);
+  g.fillStyle = "rgba(150,190,255,.16)"; g.fillRect(X(-SCOPE_COMFORT), 0, X(SCOPE_COMFORT) - X(-SCOPE_COMFORT), H);
   g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 1;
   g.beginPath(); g.moveTo(X(0) + .5, 0); g.lineTo(X(0) + .5, H); g.stroke();
   const n = m.bins.length, tot = m.lit || 1, peak = Math.max(1, ...m.bins);
@@ -207,8 +208,9 @@ function drawScope(m) {
   // plugin stretches the picture's 5..95 % range to fill exactly this)
   const sT = m.set_thickness_px != null ? m.set_thickness_px : m.thickness_px, sA = m.set_anchor != null ? m.set_anchor : m.anchor;
   const o0 = X((m.plane_px - sT * sA) * sc - m.zero_px), o1 = X((m.plane_px + sT * (1 - sA)) * sc - m.zero_px);
-  g.strokeStyle = m.fit ? "rgba(127,212,160,.6)" : "rgba(255,255,255,.28)";
+  g.strokeStyle = m.fit ? "rgba(255,255,255,.85)" : "rgba(255,255,255,.3)"; g.setLineDash(m.fit ? [] : [4, 3]);
   g.strokeRect(Math.min(o0, o1) + .5, 2.5, Math.max(2, Math.abs(o1 - o0)), H - 5);
+  g.setLineDash([]);
   let acc = 0; const pc = {};
   for (let i = 0; i < n; i++) {
     const c = m.bins[i], d = (i + .5) / n, px = D(d);
@@ -216,18 +218,19 @@ function drawScope(m) {
     acc += c;
     if (!c) continue;
     const h = Math.max(1, (H - 8) * Math.sqrt(c / peak));
-    g.fillStyle = Math.abs(px) <= SCOPE_COMFORT ? "#7fd4a0" : "#e8a04a";
+    g.fillStyle = Math.abs(px) <= SCOPE_COMFORT ? "#56b4e9" : "#e69f00";
     g.fillRect(X(px) - bw / 2, H - 3 - h, bw, h);
   }
   g.fillStyle = "#fff";
   for (const q of [0.05, 0.5, 0.95]) if (pc[q] != null) g.fillRect(X(pc[q]) - (q === 0.5 ? 1 : .5), 0, q === 0.5 ? 2 : 1, 7);
   // camera layers (measured between the eyes by tools/field_probe.py): a bar from the 5th to the
   // 95th percentile along the top, tick at the median; grey when the reading is over a minute old
-  const camCol = { stage: "#6cb6ff", room: "#d78cff" }; let ci = 0, camTxt = "";
+  const camCol = { stage: "#f0e442", room: "#ffffff" }; let ci = 0, camTxt = "";
   for (const [name, L] of Object.entries(m.layers || {})) {
     const a = L.p5 - m.zero_px, b = L.p95 - m.zero_px, mid = L.p50 - m.zero_px, y = 9 + 7 * ci++;
     g.fillStyle = L.age > 60 ? "#666" : (camCol[name] || "#6cb6ff");
     g.fillRect(X(a), y, Math.max(2, X(b) - X(a)), 3); g.fillRect(X(mid) - 1, y - 2, 2, 7);
+    g.font = "9px ui-monospace, Menlo, monospace"; g.fillText(name[0].toUpperCase(), Math.min(W - 8, X(b) + 4), y + 5);
     camTxt += `\n${name.padEnd(5)} ${(mid >= 0 ? "+" : "") + mid.toFixed(0)}  vert ${(L.dy >= 0 ? "+" : "") + L.dy.toFixed(0)}`;
   }
   const f = (v) => (v == null ? "  –" : (v >= 0 ? "+" : "") + v.toFixed(0)).padStart(4);
