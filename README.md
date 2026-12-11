@@ -206,7 +206,14 @@ GPU work) into `/tmp/stereo_splat_field.json`; `server.py` relays it to the page
 - Outline: the container that Plane / Thickness / Anchor define. Bars: how the content fills it.
 - Ticks and read-out: 5th, 50th and 95th percentile (far / mid / near) and their spread.
 
-The edge vignette is not included, and black pixels are ignored.
+The edge vignette is not included, and black pixels are ignored. The synth's figures are scaled
+by the `pillar box` squeeze, which shrinks its disparity along with its width.
+
+Camera layers are measured, not computed: `tools/field_probe.py` (started by `launch_dual.sh`)
+matches features between the two eyes of each enabled camera scene every 20 s at half
+resolution (about 0.4 s of CPU, 80 MB) and writes `/tmp/stereo_field_layers.json`. Each camera
+is a thin bar along the top of the strip (5th to 95th percentile, tick at the median), grey
+when the reading is over a minute old; the read-out adds its median and vertical misalignment.
 
 ## Stereo regression suite (`tools/convergence_cases.py`)
 

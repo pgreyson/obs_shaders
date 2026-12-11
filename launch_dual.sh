@@ -162,6 +162,13 @@ if ! pgrep -f tools/pi_blackbox.py >/dev/null; then
   echo "pi flight recorder started (log: ~/Library/Logs/pi_blackbox/)"
 fi
 
+# Camera depth probe: measures where the enabled camera layers sit in depth every 20 s, for the
+# control surface's depth scope (tools/field_probe.py). Needs the OpenCV venv.
+if ! pgrep -f tools/field_probe.py >/dev/null; then
+  nohup "$HERE/depth_sidecar/.venv/bin/python3" "$HERE/tools/field_probe.py" > /tmp/field_probe.log 2>&1 &
+  echo "camera depth probe started (log: /tmp/field_probe.log)"
+fi
+
 # Stream archive: keeps the archive instance recording, moves finished hourly files to
 # /Volumes/Archive, expires them after 30 days. Detached; skipped if already running.
 if ! pgrep -f tools/stream_archive.py >/dev/null; then

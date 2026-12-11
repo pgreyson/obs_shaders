@@ -592,6 +592,13 @@ class Surface:
                     d["zero_px"] = float(json.loads((HERE / ".display_zero.json").read_text()).get("zero_px", 0))
                 except Exception:
                     d["zero_px"] = 0.0
+                try:    # camera layers, measured by tools/field_probe.py
+                    lay = json.loads(open("/tmp/stereo_field_layers.json").read())
+                    d["synth_scale"] = float(lay.get("synth_scale", 1.0))
+                    d["layers"] = {k: {**v, "age": round(time.time() - v.get("t", 0))}
+                                   for k, v in lay.get("layers", {}).items()}
+                except Exception:
+                    d["synth_scale"], d["layers"] = 1.0, {}
                 await self.send_all({"t": "field", **d})
             except Exception:
                 pass
