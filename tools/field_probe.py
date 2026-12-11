@@ -66,20 +66,47 @@ async def once(o, state):
     os.replace(OUT + ".tmp", OUT)
 
 
+async def shift_of(o, cam):
+    """The camera filter's own contribution to displayed disparity (px): convergence plus the
+    difference of the per-eye trims. Moving it shifts the whole camera picture 1:1."""
+    st = await o.filt(cam, sf.ALIGN)
+    return float(st.get("convergence", 0.0)) + float(st.get("left_x", 0.0)) - float(st.get("right_x", 0.0))
+
+
 async def main():
     state = {"layers": {}}
     n = 0
     while True:
         try:
             async with sf.OBS() as o:
+                shifts = {}
                 while True:
                     t0 = time.time()
                     await once(o, state)
+                    for cam in state["layers"]:
+                        shifts[cam] = await shift_of(o, cam)
                     if n % 15 == 0:
                         log({k: (v.get("p50"), v.get("n")) for k, v in state["layers"].items()},
                             "cost", state.get("cost_s"), "s")
                     n += 1
-                    await asyncio.sleep(max(5.0, PERIOD_S - (time.time() - t0)))
+                    # between measurements, follow the Convergence slider at once: a change of
+                    # the filter's shift moves the last reading by exactly that much
+                    while time.time() - t0 < PERIOD_S:
+                        await asyncio.sleep(0.5)
+                        moved = False
+                        for cam, L in state["layers"].items():
+                            now = await shift_of(o, cam)
+                            d = now - shifts.get(cam, now)
+                            if abs(d) > 0.05:
+                                for k in ("p5", "p50", "p95"):
+                                    L[k] = round(L[k] + d, 1)
+                                shifts[cam] = now
+                                moved = True
+                        if moved:
+                            state["t"] = round(time.time(), 1)
+                            with open(OUT + ".tmp", "w") as f:
+                                json.dump(state, f)
+                            os.replace(OUT + ".tmp", OUT)
         except Exception as e:
             log("error:", repr(e), "- retrying in 15 s")
             await asyncio.sleep(15)
