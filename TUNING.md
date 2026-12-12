@@ -113,7 +113,7 @@ If the veil comes back: Key amount is below 1, or the camera has gone back to au
 | Convergence | -240 to -170 | lands the stage at about +140 to +200 displayed, inside the comfortable range; read it on the scope's yellow "S" bar | working |
 | Left y | -72.75 | corrects a large vertical offset between the eyes; the scope still showed about -15 to -29 px residual | open |
 | Window width / offset / shift | set automatically | locked to the synth's frame by `tools/field_probe.py` (width = 0.8 x 1920 - 0.8 x Plane, offset = 0.8 x Plane); moving them by hand is undone within a second | measured 2026-12-11 |
-| Mask image | on, `obs_config/masks/stage_mask.png` | covers the glass box's straight edges (18% of the camera frame after the 2026-12-12 camera move); remake with `tools/camera_mask.py make stage` if the rig moves | measured 2026-12-12 |
+| Mask image | `vortex` or `edges`, picked with the Mask selector on the Stage camera tab | `edges` covers the glass box's straight edges (18% of the camera frame); `vortex` keeps only the inside of the dish (23%). Files in `obs_config/masks/stage/`; remake with `tools/camera_mask.py make stage edges` or `vortex` after the rig moves | measured 2026-12-12 |
 | Mask level | 0 | the stage beside the covered strips measures 0.000, so black matches; raise only if the strips show darker than the stage with Key amount below 1, and keep it under the key Threshold | measured |
 | Crop top / bottom | 0 | cut the camera picture; the rest is enlarged to fill, so a crop never leaves a gap | measured |
 | Edge feather | 9 | same | working |

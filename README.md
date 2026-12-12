@@ -293,19 +293,28 @@ minutes. The login agent `~/Library/LaunchAgents/com.obs-shaders.shares.plist` (
 `tools/`) and `launch_dual.sh` run it; log `/tmp/mount_shares.log`. If the Studio's file
 sharing does not answer (port 445 timing out, seen 2026-11-27), toggle File Sharing on the Studio.
 
-### Camera mask image (2026-12-12)
+### Camera mask images (2026-12-12)
 
 `camera.shader` can cover parts of the camera picture with a black & white image before the
 key ("Mask image enabled", "Mask level"). Black covers: the pixel becomes Mask level (0 =
-black), so the key removes it and the synth shows through; white keeps the camera. The image
-is in the camera's own 1920x1080 side-by-side frame, so it stays on the rig whatever the
-alignment, convergence or fill zoom are. The stage's mask is `obs_config/masks/stage_mask.png`.
+black), so the key removes it and the synth shows through; white keeps the camera. A mask is
+in the camera's own 1920x1080 side-by-side frame, so it stays on the rig whatever the
+alignment, convergence or fill zoom are.
 
-    depth_sidecar/.venv/bin/python3 tools/camera_mask.py make stage    # detect the straight box edges, write + load
-    depth_sidecar/.venv/bin/python3 tools/camera_mask.py apply stage   # reload after painting the PNG by hand
-    depth_sidecar/.venv/bin/python3 tools/camera_mask.py off stage
+Each camera has a collection: every PNG in `obs_config/masks/<camera>/` is a choice in the
+Mask selector at the top of that camera's tab on the control surface (declared under `masks:`
+in `control_surface/info.yaml`). Paint your own and drop them in the folder; picking a mask
+again reloads it. The stage has `edges` (the glass box's straight edges covered) and `vortex`
+(only the inside of the dish kept; rim and surroundings covered).
 
-Re-run `make` (or repaint) when the camera or the glass box moves.
+    P=depth_sidecar/.venv/bin/python3
+    $P tools/camera_mask.py list
+    $P tools/camera_mask.py use stage vortex
+    $P tools/camera_mask.py make stage edges      # remake from the live picture
+    $P tools/camera_mask.py make stage vortex --inset 30
+    $P tools/camera_mask.py off stage
+
+Remake both after the camera or the rig moves.
 
 ### The camera always fills the frame (2026-12-11)
 
