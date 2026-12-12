@@ -293,6 +293,15 @@ minutes. The login agent `~/Library/LaunchAgents/com.obs-shaders.shares.plist` (
 `tools/`) and `launch_dual.sh` run it; log `/tmp/mount_shares.log`. If the Studio's file
 sharing does not answer (port 445 timing out, seen 2026-11-27), toggle File Sharing on the Studio.
 
+### The camera always fills the frame (2026-12-11)
+
+`camera.shader` enlarges the camera picture about each eye's centre by the smallest factor that
+makes it cover its window in both eyes, whatever the per-eye shifts are (`fill_zoom()`); Crop
+top / bottom cut the source and the rest fills. `tools/field_probe.py` keeps each camera's
+window (width, L/R offset) on the synth's frame twice a second (`frame_lock`), so the camera
+layer and the synth layer have the same outline and no inner frame can show where the key is
+not complete.
+
 ### Where the camera filter sits (2026-12-11)
 
 The stage camera's `camera` filter is on the camera **input** (`StereoPi stage`), not on the nested

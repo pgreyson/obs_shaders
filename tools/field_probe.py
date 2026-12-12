@@ -73,6 +73,30 @@ async def shift_of(o, cam):
     return float(st.get("convergence", 0.0)) + float(st.get("left_x", 0.0)) - float(st.get("right_x", 0.0))
 
 
+EYE_W = 1920.0
+
+
+async def frame_lock(o):
+    """Keep every camera's window on the synth's frame, so the camera layer fills exactly the
+    area the synth fills (the camera shader enlarges its picture to fill whatever window it is
+    given). The synth frame follows from its own settings: the pillar box squeezes the picture
+    to aspect*1920 px per eye, and the splat's floating window trims one side of each eye by
+    the frame's disparity, aspect*Plane. Runs twice a second; writes only when something moved."""
+    try:
+        sp = await o.filt(sf.SYNTH, "stereo splat")
+        r = await o.call("GetSourceFilter", {"sourceName": sf.SYNTH, "filterName": "pillar box"})
+        a = float(r["filterSettings"].get("aspect_correction", 0.75)) if r.get("filterEnabled") else 1.0
+        depth = a * float(sp.get("plane_px", 0.0)) if sp.get("window") else 0.0
+        want = {"window_width": round(a * EYE_W - abs(depth), 1), "window_offset": round(depth, 1), "window_shift": 0.0}
+        for cam in sf.CAMERAS:
+            st = await o.filt(sf.FILTER_AT[cam], sf.ALIGN)
+            if any(abs(float(st.get(k, 0.0)) - v) > 0.75 for k, v in want.items()):
+                await o.setf(sf.FILTER_AT[cam], sf.ALIGN, want)
+                log("frame lock:", cam, want)
+    except Exception as e:
+        log("frame lock skipped:", repr(e)[:100])
+
+
 async def main():
     state = {"layers": {}}
     n = 0
@@ -93,6 +117,7 @@ async def main():
                     # the filter's shift moves the last reading by exactly that much
                     while time.time() - t0 < PERIOD_S:
                         await asyncio.sleep(0.5)
+                        await frame_lock(o)
                         moved = False
                         for cam, L in state["layers"].items():
                             now = await shift_of(o, cam)

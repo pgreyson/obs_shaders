@@ -323,11 +323,11 @@ shaders:
       mask_top:
         label: Crop top (px)
         section: Stereo window
-        info: "Crops the same number of px from the top of both eyes."
+        info: "Cuts this many px off the top of the camera picture, in both eyes. The picture is then enlarged just enough to fill the frame again, so a crop never leaves a gap (the camera always fills its window since 2026-12-11). Use it to remove rig edges."
       mask_bottom:
         label: Crop bottom (px)
         section: Stereo window
-        info: "Crops the same number of px from the bottom of both eyes."
+        info: "Cuts this many px off the bottom of the camera picture, in both eyes. The picture is then enlarged just enough to fill the frame again, so a crop never leaves a gap. Use it to remove rig edges."
       vignette:
         label: Edge feather (px)
         section: Stereo window

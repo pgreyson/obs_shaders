@@ -112,10 +112,16 @@ If the veil comes back: Key amount is below 1, or the camera has gone back to au
 |---|---|---|---|
 | Convergence | -240 to -170 | lands the stage at about +140 to +200 displayed, inside the comfortable range; read it on the scope's yellow "S" bar | working |
 | Left y | -72.75 | corrects a large vertical offset between the eyes; the scope still showed about -15 to -29 px residual | open |
-| Window width / offset | 1589 / 151 | only matters where the layer is not fully keyed | working |
+| Window width / offset / shift | set automatically | locked to the synth's frame by `tools/field_probe.py` (width = 0.8 x 1920 - 0.8 x Plane, offset = 0.8 x Plane); moving them by hand is undone within a second | measured 2026-12-11 |
+| Crop top / bottom | 0 | cut the camera picture; the rest is enlarged to fill, so a crop never leaves a gap | measured |
 | Edge feather | 9 | same | working |
 | Grading (black level, gain, contrast, gamma, brightness) | neutral (0, 1, 1, 1, 0) | reset 2026-12-11 with the exposure change; the earlier look is saved in `obs_config/stage_camera_before_exposure_2026-12-11.json` | open |
 | Blend mode | Normal | Screen or Add make black vanish without a key | working |
+
+The camera always fills its window (since 2026-12-11): the shader enlarges the picture by the
+smallest factor that covers the window in both eyes after the per-eye trims and crops. With
+Left y at -72.75 that factor is about 1.13; splitting the vertical trim between the eyes
+(Left y -36.75, Right y +36.75) would need only 1.07.
 
 The filter is on the `StereoPi stage` input (not the `stage` scene), with `canvas_scale = 2`.
 

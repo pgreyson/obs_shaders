@@ -291,6 +291,33 @@ uniform float canvas_scale<
 #define LUMA_W float3(0.299, 0.587, 0.114)
 #define TAU 6.2831853
 
+// ---- fill the frame (always on, 2026-12-11) ---------------------------------
+// The camera picture must cover its whole window in BOTH eyes, whatever the per-eye shifts
+// and crops are: any gap shows as a ghost frame wherever the layer is not fully keyed.
+// So the picture is enlarged about each eye's centre by the smallest factor that makes
+//   - each eye's shifted picture reach both sides of that eye's window, and
+//   - what is left after Crop top / Crop bottom reach the top and bottom edges.
+// The crops therefore cut the SOURCE (use them to remove rig edges); the rest fills the frame.
+// One factor for both eyes, so the pair stays matched. Never below 1.
+float fill_zoom()
+{
+    float W = USZ.x * 0.5;                      // one eye, canvas px
+    float H = USZ.y;
+    float lx = left_x + 0.5 * convergence;
+    float rx = right_x - 0.5 * convergence;
+    float z = 1.0;
+    z = max(z, (0.5 * H + max(left_y, right_y)) / max(0.5 * H - mask_top, 1.0));
+    z = max(z, (0.5 * H - min(left_y, right_y)) / max(0.5 * H - mask_bottom, 1.0));
+    float ww = (window_width > 0.5) ? window_width : W;
+    float cl = 0.5 * W + window_shift + 0.5 * window_offset;   // window centres, as in mainImage
+    float cr = 0.5 * W + window_shift - 0.5 * window_offset;
+    z = max(z, (0.5 * W + lx - (cl - 0.5 * ww)) / (0.5 * W));
+    z = max(z, ((cl + 0.5 * ww) - 0.5 * W - lx) / (0.5 * W));
+    z = max(z, (0.5 * W + rx - (cr - 0.5 * ww)) / (0.5 * W));
+    z = max(z, ((cr + 0.5 * ww) - 0.5 * W - rx) / (0.5 * W));
+    return z;
+}
+
 // ---- stage 1: the camera frame after alignment (was sbs_align's output) ----
 float4 aligned(float2 uv)
 {
@@ -314,8 +341,10 @@ float4 aligned(float2 uv)
             return float4(0.0, 0.0, 0.0, 0.0);   // only one eye sees this: transparent
     }
 
-    // shift content by +off pixels = sample -off pixels upstream
-    float2 suv = uv - off / USZ;
+    // shift content by +off pixels = sample -off pixels upstream; the fill zoom enlarges
+    // the picture about this eye's centre first
+    float2 ec = float2(lerp(0.75, 0.25, is_left), 0.5);
+    float2 suv = ec + (uv - off / USZ - ec) / fill_zoom();
 
     // this eye's horizontal span
     float xmin = lerp(0.5, 0.0, is_left);
@@ -368,7 +397,8 @@ float hit_at(float2 p, float2 offuv, float xT, float xmin, float xmax, bool fast
 {
     if (!fast)
         return step(0.5, key_at(p));
-    float2 s = p - offuv;
+    float2 ec = float2(p.x < 0.5 ? 0.25 : 0.75, 0.5);
+    float2 s = ec + (p - offuv - ec) / fill_zoom();
     if (s.x < xmin || s.x > xmax || s.y < 0.0 || s.y > 1.0)
         return step(xT, 0.0);            // revealed area reads as black, as in aligned()
     float3 c = image.Sample(textureSampler, s).rgb;
@@ -492,8 +522,10 @@ float4 mainImage(VertData v_in) : TARGET
             x0 = c - window_width * 0.5;
             x1 = c + window_width * 0.5;
         }
-        float y0 = mask_top;
-        float y1 = eye_px.y - mask_bottom;
+        // Crop top / bottom cut the source and the rest is enlarged to fill (fill_zoom),
+        // so the window always runs the full height
+        float y0 = 0.0;
+        float y1 = eye_px.y;
         if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)
             return float4(0.0, 0.0, 0.0, 0.0);   // outside the window: transparent
         if (vignette > 0.5) {
