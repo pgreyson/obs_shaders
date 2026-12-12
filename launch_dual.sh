@@ -164,6 +164,12 @@ fi
 
 # Camera depth probe: measures where the enabled camera layers sit in depth every 20 s, for the
 # control surface's depth scope (tools/field_probe.py). Needs the OpenCV venv.
+# Frame-time log for main (tools/frame_log.py -> ~/Library/Logs/obs_frame_time.csv).
+if ! pgrep -f tools/frame_log.py >/dev/null; then
+  nohup "$HERE/control_bridge/.venv/bin/python3" "$HERE/tools/frame_log.py" > /tmp/frame_log.log 2>&1 &
+  echo "frame-time log started (~/Library/Logs/obs_frame_time.csv)"
+fi
+
 if ! pgrep -f tools/field_probe.py >/dev/null; then
   nohup "$HERE/depth_sidecar/.venv/bin/python3" "$HERE/tools/field_probe.py" > /tmp/field_probe.log 2>&1 &
   echo "camera depth probe started (log: /tmp/field_probe.log)"
