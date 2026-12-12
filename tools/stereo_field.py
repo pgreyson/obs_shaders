@@ -90,8 +90,61 @@ class OBS:
         return cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
 
 
+def _stats(d, dy, k=8.0, slack=20.0):
+    """Percentiles after rejecting gross outliers around the bulk; None if too few remain."""
+    med = np.median(d); mad = np.median(np.abs(d - med)) + 1.0
+    keep = np.abs(d - med) < k * mad + slack
+    d2 = d[keep]
+    if len(d2) < 12:
+        return None
+    p = np.percentile(d2, [5, 50, 95])
+    return {"n": int(len(d2)), "p5": float(p[0]), "p50": float(p[1]), "p95": float(p[2]),
+            "dy": float(np.median(dy[keep])), "d": d2}
+
+
+def measure_tiles(img, search=420, vs=24, tw=160, th=120, step=80):
+    """Fallback for pictures with too little fine texture for feature matching (a keyed, masked
+    camera layer showing only a soft moving subject): correlate tiles of the left eye along the
+    right eye. Works at half the canvas, so disparity is quantised to 2 canvas px. Returns the
+    same dict as measure(), in px of the image given."""
+    a = img[..., 3].astype(np.float32) / 255.0 if img.shape[2] == 4 else 1.0
+    g = cv2.cvtColor(img[..., :3], cv2.COLOR_BGR2GRAY).astype(np.float32) * a
+    # work at half the canvas (1920 wide for both eyes) whatever size the grab came in; the
+    # tile and search sizes are given in canvas px
+    k = min(1.0, 1920.0 / g.shape[1])
+    if k < 1.0:
+        g = cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    q = 1.0 / k                       # working px -> px of the image we were given
+    w = g.shape[1] // 2
+    L, R = g[:, :w], g[:, w:]
+    s, v, tw, th, step = search // 2, vs // 2, tw // 2, th // 2, step // 2
+    ds, dys = [], []
+    for y in range(v, L.shape[0] - th - v, step):
+        for x in range(0, w - tw, step):
+            t = L[y:y + th, x:x + tw]
+            # a tile that reaches past the picture's own frame would lock onto the frame edge
+            # (whose disparity is the window offset, not the subject's), so it must be fully lit
+            if t.std() < 6 or (t > 4).mean() < 0.98:
+                continue
+            x0, x1 = max(0, x - s), min(w, x + tw + s)
+            r = cv2.matchTemplate(R[y - v:y + th + v, x0:x1], t, cv2.TM_CCOEFF_NORMED)
+            _, sc, _, (px, py) = cv2.minMaxLoc(r)
+            if sc >= 0.7:
+                ds.append((x - (x0 + px)) * q)
+                dys.append((v - py) * q)
+    if len(ds) < 12:
+        return None
+    # a wrong tile match lands anywhere in the search range, so reject harder than for features
+    return _stats(np.array(ds), np.array(dys), 4.0, 12.0 * k)
+
+
 def measure(img):
-    """-> dict(n, p5, p50, p95, dy) of displayed disparity (canvas px), or None if unmeasurable."""
+    """-> dict(n, p5, p50, p95, dy) of displayed disparity (canvas px), or None if unmeasurable.
+    Feature matching first; tile correlation when the picture has too few features."""
+    return measure_features(img) or measure_tiles(img)
+
+
+def measure_features(img):
     g = cv2.cvtColor(img[..., :3], cv2.COLOR_BGR2GRAY)
     g = cv2.createCLAHE(3.0, (8, 8)).apply(g)
     w = g.shape[1] // 2
