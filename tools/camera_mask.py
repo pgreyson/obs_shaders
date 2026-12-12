@@ -69,17 +69,26 @@ def detect(L, ridge=0.02, vfrac=0.30, hfrac=0.25, max_w=50):
     """Straight, thin, long lines only (glass box edges).
     - thin: a pixel counts when it is brighter than its surroundings across the line (ridge);
     - long: a column (row of one eye) is a line when a large share of it is such a ridge;
-    - continuous: a vertical line must be present in at least 5 of 6 equal bands of the height,
-      which a bright object standing in the middle of the stage is not.
+    - straight and continuous: a vertical line's position must fit one straight line within
+      5 px and be present in at least 4 of 6 equal bands of the height; a bright object
+      standing on the stage is neither.
     Curved rims cross any one column or row only briefly and are left alone."""
     H, W = L.shape
     Bv = (L - cv2.blur(L, (81, 1))) > ridge
     Bh = (L - cv2.blur(L, (1, 81))) > ridge
     cols = []
-    for a, b in merge(runs(Bv.mean(0) > vfrac)):
-        seg = Bv[:, a:b + 1].max(1)
-        bands = sum(seg[i * H // 6:(i + 1) * H // 6].mean() >= 0.6 for i in range(6))
-        if b - a < max_w and bands >= 5:
+    cf = Bv.mean(0)
+    for a, b in merge(runs(cf > 0.2)):
+        seg = Bv[:, a:b + 1]
+        ys = np.where(seg.any(1))[0]
+        if len(ys) < 0.3 * H or cf[a:b + 1].max() < vfrac + 0.1 or b - a >= max_w:
+            continue
+        # straight: the ridge's position down the frame fits one line to within a few px.
+        # A glass edge does (1-3 px); a bright object standing on the stage does not (7+ px).
+        cx = np.array([np.mean(np.where(seg[y])[0]) for y in ys])
+        res = np.std(cx - np.polyval(np.polyfit(ys, cx, 1), ys))
+        bands = sum(seg.any(1)[i * H // 6:(i + 1) * H // 6].mean() >= 0.6 for i in range(6))
+        if res <= 5.0 and bands >= 4:
             cols.append((a, b))
     rows = []
     for e in (0, 1):
