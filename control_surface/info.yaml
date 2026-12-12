@@ -240,6 +240,14 @@ shaders:
         label: Convergence (px)
         section: Depth placement
         info: "Where the camera scene sits in depth. Adds half this value to the left eye's x shift and subtracts half from the right eye's, so the displayed disparity of everything in this layer changes by exactly this many px. + brings the scene toward you, - pushes it away. Same unit as the splat's Plane and Display zero."
+      mask_enable:
+        label: Mask image enabled
+        section: Mask image
+        info: "Paints over parts of the camera picture with a black and white image before the key. Where the image is black the camera is covered and (with the key on) the synth shows through 100%; where it is white the camera is kept. The image is in the camera's own frame, so it stays on the rig's edges whatever the alignment is. The stage's image is obs_config/masks/stage_mask.png: paint it in any editor, then run tools/camera_mask.py apply to load it. tools/camera_mask.py make writes a new one covering the straight box edges."
+      mask_level:
+        label: Mask level
+        section: Mask image
+        info: "Brightness painted where the mask is black. 0 is full black: below the key threshold, so those areas are removed completely. Raise it only when the key is partly open (Key amount below 1), to match the stage's black so the covered areas do not show as darker patches. Keep it below the key Threshold or the patches will key in."
       mask_common:
         label: Mask to common region
         section: Depth placement

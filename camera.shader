@@ -74,6 +74,27 @@ uniform bool mask_common<
     string label = "Mask to common";
 > = true;
 
+// ---- mask image (2026-12-12) ------------------------------------------------
+// A black & white picture in the CAMERA's own frame (the side-by-side picture as it arrives,
+// before any shift or zoom, so it stays on the rig's edges whatever the alignment is).
+// White = keep the camera pixel. Black = replace it by "Mask level" BEFORE the key, so with
+// level 0 the key removes it and the synth shows through 100 %. Raise the level to match the
+// stage's black when the key is partly open (Key amount < 1), so the patch does not show.
+// tools/camera_mask.py writes a first mask (straight box edges) and reloads painted ones.
+uniform bool mask_enable<
+    string label = "Mask image enabled";
+> = false;
+uniform texture2d mask_image<
+    string label = "Mask image (white keeps the camera, black covers it)";
+>;
+uniform float mask_level<
+    string label = "Mask level";
+    string widget_type = "slider";
+    float minimum = 0.0;
+    float maximum = 0.25;
+    float step = 0.001;
+> = 0.0;
+
 // ==== 2. KEY ==============================================================
 // Off = the whole aligned frame is kept (a lit room has no black background
 // to key). The other key controls keep their values while it is off.
@@ -291,6 +312,14 @@ uniform float canvas_scale<
 #define LUMA_W float3(0.299, 0.587, 0.114)
 #define TAU 6.2831853
 
+float3 mask_paint(float3 c, float2 suv)
+{
+    if (!mask_enable)
+        return c;
+    float3 m = mask_image.Sample(textureSampler, suv).rgb;
+    return lerp(float3(mask_level, mask_level, mask_level), c, (m.r + m.g + m.b) / 3.0);
+}
+
 // ---- fill the frame (always on, 2026-12-11) ---------------------------------
 // The camera picture must cover its whole window in BOTH eyes, whatever the per-eye shifts
 // and crops are: any gap shows as a ghost frame wherever the layer is not fully keyed.
@@ -359,7 +388,9 @@ float4 aligned(float2 uv)
     suv.x = clamp(suv.x, xmin + half_px.x, xmax - half_px.x);
     suv.y = clamp(suv.y, half_px.y, 1.0 - half_px.y);
 
-    return image.Sample(textureSampler, suv);
+    float4 c = image.Sample(textureSampler, suv);
+    c.rgb = mask_paint(c.rgb, suv);
+    return c;
 }
 
 // ---- stage 2: the key (was camera_key) -----------------------------------
@@ -401,7 +432,7 @@ float hit_at(float2 p, float2 offuv, float xT, float xmin, float xmax, bool fast
     float2 s = ec + (p - offuv - ec) / fill_zoom();
     if (s.x < xmin || s.x > xmax || s.y < 0.0 || s.y > 1.0)
         return step(xT, 0.0);            // revealed area reads as black, as in aligned()
-    float3 c = image.Sample(textureSampler, s).rgb;
+    float3 c = mask_paint(image.Sample(textureSampler, s).rgb, s);
     float mx = max(c.r, max(c.g, c.b));
     if (mx < xT) return 0.0;
     float mn = min(c.r, min(c.g, c.b));
