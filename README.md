@@ -4,6 +4,8 @@
 
 Stereoscopic video-synthesis shaders for OBS, run via the [obs-shaderfilter](https://github.com/exeldro/obs-shaderfilter) plugin. Companion to [structure_tools](../structure_tools), which holds the GLES 2.0 shaders that run on the Erogenous Tones Structure module itself. These OBS shaders do the same kinds of work — mono→stereo conversion, per-eye stereo effects — but in software, around a mono-native video synth, with no Structure-hardware constraints (full HD instead of 320/640 SD).
 
+> **Tuning:** the values known to work on this rig, and how each was found, are in [TUNING.md](TUNING.md).
+
 ## Why a separate OBS chain
 
 Structure stereo-izes a mono input and runs stereo feedback onboard, but it can't send a luma signal back into the synth to close an external feedback loop. Moving the work into OBS lets us split it across two cooperating OBS instances:
