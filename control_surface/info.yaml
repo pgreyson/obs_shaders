@@ -42,7 +42,7 @@ tabs:
 
   - id: stage
     title: Stage camera
-    source: stage
+    source: StereoPi stage   # the camera INPUT: the camera filter moved here from the nested scene on 2026-12-11 (half the pixels to shade)
     info: |
       Nested scene "stage": the stage StereoPi (real stereo camera, side-by-side, via a Blackmagic UltraStudio) stretched to the canvas. It sits ABOVE the synth and the room camera in the program, blend mode normal, so whatever the key keeps covers the layers beneath.
 

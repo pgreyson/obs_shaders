@@ -69,7 +69,7 @@ async def once(o, state):
 async def shift_of(o, cam):
     """The camera filter's own contribution to displayed disparity (px): convergence plus the
     difference of the per-eye trims. Moving it shifts the whole camera picture 1:1."""
-    st = await o.filt(cam, sf.ALIGN)
+    st = await o.filt(sf.FILTER_AT[cam], sf.ALIGN)
     return float(st.get("convergence", 0.0)) + float(st.get("left_x", 0.0)) - float(st.get("right_x", 0.0))
 
 

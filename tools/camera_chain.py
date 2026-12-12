@@ -32,6 +32,8 @@ CFG = yaml.safe_load(open(os.path.join(REPO, "control_bridge", "config.yaml")))[
 URL = f"ws://{CFG.get('host', 'localhost')}:{CFG['port']}"
 
 SCENES = ("stage", "room")
+# the stage camera filter sits on the camera input since 2026-12-11 (see tools/stereo_field.py)
+LOCATIONS = ("StereoPi stage",) + SCENES
 SHADER = {
     "sbs align": os.path.join(REPO, "sbs_align.shader"),
     "camera key": os.path.join(REPO, "camera_key.shader"),
@@ -108,7 +110,7 @@ def show(name, f):
 
 async def cmd_status():
     async with OBS() as o:
-        for scene in SCENES:
+        for scene in LOCATIONS:
             print(f"=== {scene}")
             fl = await o.filters(scene)
             for name, f in sorted(fl.items(), key=lambda kv: kv[1]["index"]):
@@ -190,7 +192,7 @@ async def cmd_drop_old():
 
 async def cmd_reload():
     async with OBS() as o:
-        for scene in SCENES:
+        for scene in LOCATIONS:
             fl = await o.filters(scene)
             for name in NEW_ORDER:
                 if name not in fl:

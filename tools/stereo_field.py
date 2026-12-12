@@ -43,6 +43,11 @@ URL = f"ws://{CFG.get('host', 'localhost')}:{CFG['port']}"
 SYNTH, SPLAT = "Video Capture Device", "stereo splat"
 CAMERAS = ("stage", "room")
 ALIGN = "camera"   # one merged filter per camera scene since 2026-11-18 (was "sbs align")
+# Where each layer's camera filter lives. Stage: on the camera INPUT since 2026-12-11 (half the
+# canvas width = half the pixels to shade; the shader's canvas_scale=2 keeps px sliders in canvas
+# px). Room: still on its nested scene (that scene item is rotated 180 degrees, so a filter ahead
+# of it would see the eyes swapped). Screenshots and layer toggles keep using the scene names.
+FILTER_AT = {"stage": "StereoPi stage", "room": "room"}
 EYE_W = 1920.0
 MAX_PARALLAX, PIC_LO, PIC_HI = 0.08, 0.010, 0.985   # legacy splat constants (pre plane/thickness)
 
@@ -164,7 +169,7 @@ async def cmd_status(args):
             rows.append(("synth (measured)", m["p5"], m["p50"], m["p95"], m["dy"], m["n"], items.get(SYNTH), "textured content only"))
         for cam in CAMERAS:
             m = await measure_layer(o, cam)
-            al = await o.filt(cam, ALIGN)
+            al = await o.filt(FILTER_AT[cam], ALIGN)
             note = f"convergence {float(al.get('convergence', 0.0)):+.1f}"
             if m:
                 rows.append((cam, m["p5"], m["p50"], m["p95"], m["dy"], m["n"], items.get(cam), note))
@@ -199,7 +204,7 @@ async def cmd_converge(args):
             if not m:
                 print(f"{cam}: cannot measure (no feature matches); skipped")
                 continue
-            al = await o.filt(cam, ALIGN)
+            al = await o.filt(FILTER_AT[cam], ALIGN)
             cur = float(al.get("convergence", 0.0))
             at_now = float(np.percentile(m["d"], args.pct))
             new = max(-300.0, min(300.0, cur + (args.at - at_now)))
@@ -212,7 +217,7 @@ async def cmd_converge(args):
             print(msg)
             if args.dry_run:
                 continue
-            await o.setf(cam, ALIGN, st)
+            await o.setf(FILTER_AT[cam], ALIGN, st)
             await asyncio.sleep(1.0)
             m2 = await measure_layer(o, cam)
             if m2:
@@ -285,9 +290,9 @@ async def cmd_zero(args):
             await o.setf(SYNTH, SPLAT, {"plane_px": pl + d})
             print(f"  synth plane {pl:+.1f} → {pl + d:+.1f}")
             for cam in CAMERAS:
-                st = await o.filt(cam, ALIGN)
+                st = await o.filt(FILTER_AT[cam], ALIGN)
                 cv, wo = float(st.get("convergence", 0.0)), float(st.get("window_offset", 0.0))
-                await o.setf(cam, ALIGN, {"convergence": max(-300.0, min(300.0, cv + d)),
+                await o.setf(FILTER_AT[cam], ALIGN, {"convergence": max(-300.0, min(300.0, cv + d)),
                                           "window_offset": max(-400.0, min(400.0, wo + d))})
                 print(f"  {cam} convergence {cv:+.1f} → {cv + d:+.1f}, window offset {wo:+.1f} → {wo + d:+.1f}")
             await o.nudge_save()

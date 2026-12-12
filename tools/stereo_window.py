@@ -25,6 +25,7 @@ SHADER = os.path.join(os.path.dirname(HERE), "stereo_window.shader")
 PW = yaml.safe_load(open(os.path.join(HERE, '..', 'control_bridge', 'config.yaml')))['obs_instances']['viture']['password']
 SCENE, NAME = "Scene", "stereo window"
 CAMERA_LAYERS = ("stage", "room")
+FILTER_AT = {"stage": "StereoPi stage", "room": "room"}   # see tools/stereo_field.py
 SYNTH = "Video Capture Device"
 EYE_W = 1920.0
 
@@ -53,7 +54,7 @@ async def main():
         pbm = (1.0 - float(pb.get("aspect_correction", 0.75))) / 2.0 * EYE_W
         needs.append((SYNTH, [pbm, EYE_W - pbm], [pbm, EYE_W - pbm], 0.0, 0.0, enabled.get(SYNTH)))
     for lay in CAMERA_LAYERS:
-        al = await filt(lay, "camera")   # merged camera filter (was sbs align + camera out)
+        al = await filt(FILTER_AT[lay], "camera")   # merged camera filter (was sbs align + camera out)
         if al is None:
             continue
         wnd = al or {}      # window/vignette moved here 2026-11-14

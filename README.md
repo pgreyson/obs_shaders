@@ -291,6 +291,15 @@ minutes. The login agent `~/Library/LaunchAgents/com.obs-shaders.shares.plist` (
 `tools/`) and `launch_dual.sh` run it; log `/tmp/mount_shares.log`. If the Studio's file
 sharing does not answer (port 445 timing out, seen 2026-11-27), toggle File Sharing on the Studio.
 
+### Where the camera filter sits (2026-12-11)
+
+The stage camera's `camera` filter is on the camera **input** (`StereoPi stage`), not on the nested
+`stage` scene: the input is 1920 wide and the scene 3840, so the shader shades half the pixels.
+`canvas_scale = 2` on that filter keeps every px slider in canvas px. The old scene-level copy is
+kept disabled for rollback (enable it and disable the input one). The room camera's filter is
+still on the `room` scene, because that scene item is rotated 180 degrees. Tools look the location
+up in `FILTER_AT` (`tools/stereo_field.py`); `tools/camera_chain.py reload` covers both places.
+
 ## Unattended start after a power cycle (`tools/boot_rig.command`)
 
 A launch agent (`tools/com.obs-shaders.rig.plist`, copied to `~/Library/LaunchAgents`) opens

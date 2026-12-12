@@ -275,6 +275,19 @@ uniform float opacity<
     float minimum = 0.0; float maximum = 1.0; float step = 0.01;
 > = 1.0;
 
+// ---- 5. where the filter sits ----------------------------------------------
+// 1 = on a canvas-wide surface (the nested scene). 2 = on the camera input itself,
+// which is half the canvas width and stretched 2x by its scene item: half the
+// pixels to shade. Every px slider stays in canvas px either way.
+uniform float canvas_scale<
+    string label = "Canvas scale";
+    string widget_type = "slider";
+    float minimum = 1.0; float maximum = 2.0; float step = 1.0;
+> = 1.0;
+
+// the surface size in canvas px (px sliders are converted to uv with this)
+#define USZ float2(uv_size.x * canvas_scale, uv_size.y)
+
 #define LUMA_W float3(0.299, 0.587, 0.114)
 #define TAU 6.2831853
 
@@ -289,7 +302,7 @@ float4 aligned(float2 uv)
 
     if (mask_common) {
         // position within this eye, in px of the eye (half the surface wide)
-        float2 eye_px = float2(uv_size.x * 0.5, uv_size.y);
+        float2 eye_px = float2(USZ.x * 0.5, USZ.y);
         float2 p = float2((uv.x - (1.0 - is_left) * 0.5) * 2.0, uv.y) * eye_px;
         // after a shift of +d, an eye shows content on [max(0,d), W+min(0,d)];
         // the common window is the intersection over both eyes
@@ -302,7 +315,7 @@ float4 aligned(float2 uv)
     }
 
     // shift content by +off pixels = sample -off pixels upstream
-    float2 suv = uv - off / uv_size;
+    float2 suv = uv - off / USZ;
 
     // this eye's horizontal span
     float xmin = lerp(0.5, 0.0, is_left);
@@ -379,7 +392,7 @@ float4 keyed(float2 uv)
         float is_left = step(uv.x, 0.5);
         float xmin = lerp(0.5, 0.0, is_left) + 0.5 / uv_size.x;
         float xmax = lerp(1.0, 0.5, is_left) - 0.5 / uv_size.x;
-        float2 px = 1.0 / uv_size;
+        float2 px = 1.0 / USZ;
         // per-pixel constants for hit_at(): this eye's alignment shift, and the raw
         // channel value at which the luma key crosses 0.5 (key_value run backwards)
         bool fast = (key_source < 0.5) && !mask_common;
@@ -429,7 +442,7 @@ float4 keyed(float2 uv)
 // 4 bilinear corner taps at +-r: a cheap disc blur of the aligned colour (the
 // key never changes colour, so this is what camera_out blurred).
 float3 blur4(float2 uv, float r) {
-    float2 o = r * uv_pixel_interval;
+    float2 o = r / USZ;
     return 0.25 * (aligned(uv + float2(-o.x, -o.y)).rgb
                  + aligned(uv + float2( o.x, -o.y)).rgb
                  + aligned(uv + float2(-o.x,  o.y)).rgb
@@ -470,7 +483,7 @@ float4 mainImage(VertData v_in) : TARGET
     // ---- 1. stereo window + feather (alpha only)
     float fade = 1.0;
     if (window_width > 0.5 || mask_top > 0.5 || mask_bottom > 0.5 || vignette > 0.5) {
-        float2 eye_px = float2(uv_size.x * 0.5, uv_size.y);
+        float2 eye_px = float2(USZ.x * 0.5, USZ.y);
         float2 p = float2((uv.x - (1.0 - is_left) * 0.5) * 2.0, uv.y) * eye_px;
         float x0 = 0.0;
         float x1 = eye_px.x;
