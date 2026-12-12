@@ -173,6 +173,17 @@ function makeBlend(l) {
   const k = K(l.scene, l.id); blendSel.set(k, (blendSel.get(k) || []).concat([s]));
   return s;
 }
+// Mask image of a camera layer, picked from its collection (obs_config/masks/<layer>/*.png).
+const maskSel = new Map();  // layer name -> [select, ...]
+function makeMask(l) {
+  const s = document.createElement("select"); s.className = "blend"; s.title = "Mask image";
+  const add = (v, t) => { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); };
+  add("", "Mask: none"); for (const n of l.masks) add(n, "Mask: " + n);
+  s.value = l.mask || "";
+  s.onchange = () => { l.mask = s.value; send({ t: "mask", layer: l.name, name: s.value }); };
+  maskSel.set(l.name, (maskSel.get(l.name) || []).concat([s]));
+  return s;
+}
 const closed = new Set(store.get("closed", []));
 const K = (...a) => a.join("\x01");
 
@@ -192,6 +203,7 @@ function connect() {
     else if (m.t === "en") { const f = filt.get(K(m.s, m.f)); if (f) f.on = m.on; const c = cards.get(K(m.s, m.f)); if (c) c.setOn(m.on); }
     else if (m.t === "item") { const l = (model ? model.layers : []).find((x) => x.scene === m.scene && x.id === m.id); if (l) l.on = m.on;
       const c = layerSw.get(K(m.scene, m.id)); if (c) c(m.on); }
+    else if (m.t === "mask") { const l = (model ? model.layers : []).find((x) => x.name === m.layer); if (l) l.mask = m.name; for (const e of (maskSel.get(m.layer) || [])) e.value = m.name; }
     else if (m.t === "blend") { const l = (model ? model.layers : []).find((x) => x.scene === m.scene && x.id === m.id); if (l) l.blend = m.mode;
       for (const s of blendSel.get(K(m.scene, m.id)) || []) s.value = m.mode; }
     else if (m.t === "field") drawScope(m);
@@ -509,7 +521,7 @@ function paramInfo(c) {
 
 // ---------------------------------------------------------------- render
 function render() {
-  ctl.clear(); cards.clear(); layerSw.clear(); blendSel.clear();
+  ctl.clear(); cards.clear(); layerSw.clear(); blendSel.clear(); maskSel.clear();
   const tabs = $("#tabs"), main = $("#main");
   tabs.textContent = ""; main.textContent = "";
   if (!model.tabs.length) { main.append(el("div", null, "OBS reported no filters.")); return; }
@@ -532,7 +544,7 @@ function render() {
     const paintL = () => { sw.classList.toggle("on", lay.on); txt.textContent = lay.on ? "Layer ON in program" : "Layer OFF (hidden)"; txt.style.color = lay.on ? "var(--on)" : "var(--bad)"; };
     sw.onclick = () => { lay.on = !lay.on; paintL(); send({ t: "item", scene: lay.scene, id: lay.id, on: lay.on }); };
     layerSw.set(K(lay.scene, lay.id), (v) => { lay.on = v; paintL(); });
-    paintL(); th.append(sw, txt, makeBlend(lay));
+    paintL(); th.append(sw, txt, makeBlend(lay)); if (lay.masks && lay.masks.length) th.append(makeMask(lay));
   }
   th.append(el("span", null, "“" + tab.source + "” · " + n + " filters, " + on + " enabled · runs top to bottom"));
   main.append(th);

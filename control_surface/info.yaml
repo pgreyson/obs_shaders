@@ -243,7 +243,7 @@ shaders:
       mask_enable:
         label: Mask image enabled
         section: Mask image
-        info: "Paints over parts of the camera picture with a black and white image before the key. Where the image is black the camera is covered and (with the key on) the synth shows through 100%; where it is white the camera is kept. The image is in the camera's own frame, so it stays on the rig's edges whatever the alignment is. The stage's image is obs_config/masks/stage_mask.png: paint it in any editor, then run tools/camera_mask.py apply to load it. tools/camera_mask.py make writes a new one covering the straight box edges."
+        info: "Paints over parts of the camera picture with a black and white image before the key. Where the image is black the camera is covered and (with the key on) the synth shows through 100%; where it is white the camera is kept. The image is in the camera's own frame, so it stays on the rig's edges whatever the alignment is. Pick the image with the Mask selector at the top of this tab. Every PNG in obs_config/masks/stage/ is a choice: edges covers the glass box's straight edges, vortex keeps only the inside of the dish. Paint your own in any editor and drop it in that folder; picking it again reloads it."
       mask_level:
         label: Mask level
         section: Mask image
@@ -809,3 +809,8 @@ native:
         default: 60
         label: Release (ms)
         info: "How quickly the limiter lets go after a peak."
+
+# Mask image collections: layer name -> where that camera's filter sits. The masks themselves
+# are the PNGs in obs_config/masks/<layer>/ (tools/camera_mask.py makes and loads them).
+masks:
+  stage: {source: StereoPi stage, filter: camera}

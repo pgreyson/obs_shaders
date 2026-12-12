@@ -256,6 +256,18 @@ class Surface:
                            "blend": it.get("sceneItemBlendMode", "OBS_BLEND_NORMAL"),
                            "legacy": it["sourceName"] in (info.get("legacy_layers") or [])}
                           for it in sorted(items, key=lambda i: i["sceneItemIndex"])]
+        # mask collections: every PNG in obs_config/masks/<layer>/ (see tools/camera_mask.py)
+        for l in layers:
+            spec = (info.get("masks") or {}).get(l["name"])
+            if not spec:
+                continue
+            d = REPO / "obs_config" / "masks" / l["name"]
+            l["masks"] = sorted(f.stem for f in d.glob("*.png")) if d.is_dir() else []
+            try:
+                st = (await o.call("GetSourceFilter", {"sourceName": spec["source"], "filterName": spec["filter"]}))["filterSettings"]
+                l["mask"] = Path(st.get("mask_image") or "").stem if st.get("mask_enable") else ""
+            except Exception:
+                l["mask"] = ""
         for inp in (await o.call("GetInputList")).get("inputs", []):
             if inp["inputName"] not in names:
                 names.append(inp["inputName"])
@@ -536,6 +548,25 @@ class Surface:
                     l["blend"] = str(m["mode"])
             await self.send_all({"t": "blend", "scene": m["scene"], "id": int(m["id"]), "mode": str(m["mode"])})
             self.touch_save()
+        elif t == "mask":       # pick a mask image from a camera layer's collection ("" = none)
+            spec = (self.info.get("masks") or {}).get(m["layer"]) if hasattr(self, "info") else None
+            if spec is None:
+                spec = (yaml.safe_load(open(HERE / "info.yaml")).get("masks") or {}).get(m["layer"])
+            name = str(m.get("name") or "")
+            f = REPO / "obs_config" / "masks" / str(m["layer"]) / (name + ".png")
+            if spec and (not name or (f.is_file() and "/" not in name)):
+                tgt = {"sourceName": spec["source"], "filterName": spec["filter"], "overlay": True}
+                if name:    # the image is re-read only when the path changes: blank it first
+                    await self.obs.call("SetSourceFilterSettings", dict(tgt, filterSettings={"mask_image": ""}))
+                    await asyncio.sleep(0.3)
+                    await self.obs.call("SetSourceFilterSettings", dict(tgt, filterSettings={"mask_image": str(f), "mask_enable": True}))
+                else:
+                    await self.obs.call("SetSourceFilterSettings", dict(tgt, filterSettings={"mask_enable": False}))
+                for l in (self.model or {}).get("layers", []):
+                    if l["name"] == m["layer"]:
+                        l["mask"] = name
+                await self.send_all({"t": "mask", "layer": m["layer"], "name": name})
+                self.touch_save()
         elif t == "cvclear":
             if "cv" in self.schema[(m["s"], m["f"])][m["k"]]:
                 self.to_bridge({"source": m["s"], "filter": m["f"], "property": m["k"], "clear": True})

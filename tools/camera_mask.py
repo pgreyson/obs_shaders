@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""camera_mask — make and apply a black & white mask image for a camera layer.
+"""camera_mask — make, pick and apply black & white mask images for a camera layer.
 
 The camera filter (camera.shader) can paint over parts of the camera picture before the key:
 where the mask image is BLACK the camera pixel is replaced by "Mask level" (default 0 = black),
 so the key removes it and the synth shows through 100 %; where it is WHITE the camera is kept.
-The mask is in the camera's own frame (the 1920x1080 side-by-side picture the Pi sends), so it
-stays on the rig's edges whatever the alignment, convergence or fill zoom are. Any image editor
-can paint it; `make` writes a first version that covers the straight vertical and horizontal
-bright lines (glass box edges) found in the live picture.
+A mask is in the camera's own frame (the 1920x1080 side-by-side picture the Pi sends), so it
+stays on the rig whatever the alignment, convergence or fill zoom are.
 
-  camera_mask.py make  [stage] [--pad 12] [--feather 4] [--frames 5]   detect lines, write the mask, apply it
-  camera_mask.py apply [stage] [--file PATH]                           (re)load a mask you painted
+Each camera has a COLLECTION: every PNG in obs_config/masks/<camera>/ is a mask, named by its
+file name. Paint your own in any editor and drop them there; the control surface's Mask
+selector and `use` pick one.
+
+  camera_mask.py list  [stage]
+  camera_mask.py use   [stage] NAME          load that mask (also reloads it after repainting)
   camera_mask.py off   [stage]
+  camera_mask.py make  [stage] edges         cover the straight bright lines (glass box edges)
+  camera_mask.py make  [stage] vortex        keep only the inside of the dish: its rim and
+                                             everything outside it are covered  [--inset 30]
 
-Run with depth_sidecar/.venv/bin/python3 (cv2, numpy). The filter is off for about a quarter
-second per frame while `make` reads the raw camera picture.
+Run with depth_sidecar/.venv/bin/python3 (cv2, numpy). `make` reads the raw camera picture:
+the filter is off for about a quarter second per frame. Remake after the camera or rig moves.
 """
 import argparse, asyncio, base64, os, sys, time
 import numpy as np, cv2
@@ -26,8 +31,17 @@ INPUT = {"stage": "StereoPi stage"}          # where the camera filter sits (see
 FILTER = "camera"
 
 
-def mask_path(cam):
-    return os.path.join(REPO, "obs_config", "masks", f"{cam}_mask.png")
+def mask_dir(cam):
+    return os.path.join(REPO, "obs_config", "masks", cam)
+
+
+def mask_path(cam, name):
+    return os.path.join(mask_dir(cam), f"{name}.png")
+
+
+def collection(cam):
+    d = mask_dir(cam)
+    return sorted(f[:-4] for f in os.listdir(d) if f.lower().endswith(".png")) if os.path.isdir(d) else []
 
 
 async def raw_frames(ws, src, n):
@@ -111,6 +125,81 @@ def build(L, pad, feather):
     return m, cols, rows
 
 
+def find_rim(l, rng):
+    """The dish rim in one eye: the ellipse whose outline lies on the most bright thin ridges.
+    Random 6-point fits (RANSAC), scored by how much of the outline is on a ridge."""
+    H, W = l.shape
+    ridge = ((l - cv2.blur(l, (41, 41))) > 0.03).astype(np.uint8)
+    fat = cv2.dilate(ridge, np.ones((7, 7), np.uint8))
+    pts = np.column_stack(np.where(ridge))[:, ::-1].astype(np.float32)
+    if len(pts) < 200:
+        return None, 0.0
+    th = np.linspace(0, 2 * np.pi, 360, endpoint=False)
+
+    def score(el):
+        (cx, cy), (d1, d2), ang = el
+        t = np.deg2rad(ang)
+        x = cx + d1 / 2 * np.cos(th) * np.cos(t) - d2 / 2 * np.sin(th) * np.sin(t)
+        y = cy + d1 / 2 * np.cos(th) * np.sin(t) + d2 / 2 * np.sin(th) * np.cos(t)
+        ok = (x >= 0) & (x < W) & (y >= 0) & (y < H)
+        hit = np.zeros(len(th), bool)
+        hit[ok] = fat[y[ok].astype(int), x[ok].astype(int)] > 0
+        return hit.mean()
+
+    best, bs = None, 0.0
+    for _ in range(1500):
+        el = cv2.fitEllipse(pts[rng.choice(len(pts), 6, replace=False)].reshape(-1, 1, 2))
+        (cx, cy), (d1, d2), ang = el
+        if not (0.2 * W < min(d1, d2) < 0.95 * W and 0.3 * H < max(d1, d2) < 1.3 * H and 0 < cx < W and 0 < cy < H):
+            continue
+        sc = score(el)
+        if sc > bs:
+            best, bs = el, sc
+    if best is None:
+        return None, 0.0
+    for _ in range(3):      # refine on the ridge points lying near the outline
+        (cx, cy), (d1, d2), ang = best
+        t = np.deg2rad(ang)
+        d = pts - [cx, cy]
+        u = d[:, 0] * np.cos(t) + d[:, 1] * np.sin(t)
+        v = -d[:, 0] * np.sin(t) + d[:, 1] * np.cos(t)
+        r = np.sqrt((u / (d1 / 2)) ** 2 + (v / (d2 / 2)) ** 2)
+        inl = np.abs(r - 1) < 0.03
+        if inl.sum() < 60:
+            break
+        el = cv2.fitEllipse(pts[inl].reshape(-1, 1, 2))
+        if score(el) >= bs:
+            best, bs = el, score(el)
+    return best, bs
+
+
+def build_vortex(L, inset, feather, edges=None):
+    """White inside the dish rim (pulled in by `inset` px so the rim itself is covered), black
+    everywhere else. `edges`: an existing edges mask, used only to ignore the box edges while
+    looking for the rim."""
+    H, W = L.shape
+    m = np.zeros((H, W), np.uint8)
+    rng = np.random.default_rng(1)
+    found = []
+    for e in (0, 1):
+        x0 = e * W // 2
+        l = L[:, x0:x0 + W // 2].copy()
+        if edges is not None and edges.shape == L.shape:
+            l[edges[:, x0:x0 + W // 2] < 250] = 0
+        el, sc = find_rim(l, rng)
+        found.append((el, sc))
+        if el is None:
+            continue
+        (cx, cy), (d1, d2), ang = el
+        half = np.zeros((H, W // 2), np.uint8)
+        cv2.ellipse(half, ((cx, cy), (max(d1 - 2 * inset, 4), max(d2 - 2 * inset, 4)), ang), 255, -1)
+        m[:, x0:x0 + W // 2] = half
+    if feather > 0:
+        k = 2 * int(feather) + 1
+        m = cv2.GaussianBlur(m, (k, k), 0)
+    return m, found
+
+
 async def apply(ws, cam, path, enable=True):
     src = INPUT[cam]
     # obs-shaderfilter reloads the image only when the path changes: blank it first
@@ -124,29 +213,48 @@ async def apply(ws, cam, path, enable=True):
 
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("make", "apply", "off"))
-    ap.add_argument("cam", nargs="?", default="stage", choices=sorted(INPUT))
-    ap.add_argument("--pad", type=int, default=12, help="px added each side of a detected line (camera px)")
+    ap.add_argument("cmd", choices=("list", "use", "off", "make"))
+    ap.add_argument("args", nargs="*", help="[camera] [mask name]")
+    ap.add_argument("--pad", type=int, default=12, help="edges: px added each side of a line (camera px)")
+    ap.add_argument("--inset", type=int, default=30, help="vortex: px the kept area is pulled inside the rim")
     ap.add_argument("--feather", type=int, default=4)
     ap.add_argument("--frames", type=int, default=5)
-    ap.add_argument("--file")
+    ap.add_argument("--no-apply", action="store_true", help="make: write the file but do not switch to it")
     a = ap.parse_args()
+    rest = list(a.args)
+    cam = rest.pop(0) if rest and rest[0] in INPUT else "stage"
+    name = rest[0] if rest else None
+    if a.cmd == "list":
+        print(cam, "masks:", ", ".join(collection(cam)) or "(none)", "  in", mask_dir(cam)); return
     ws = await fl.connect()
-    path = a.file or mask_path(a.cam)
     try:
         if a.cmd == "off":
-            await fl.call(ws, "SetSourceFilterSettings", {"sourceName": INPUT[a.cam], "filterName": FILTER, "filterSettings": {"mask_enable": False}, "overlay": True})
+            await fl.call(ws, "SetSourceFilterSettings", {"sourceName": INPUT[cam], "filterName": FILTER, "filterSettings": {"mask_enable": False}, "overlay": True})
             print("mask off")
-        elif a.cmd == "apply":
-            await apply(ws, a.cam, path); print("applied", path)
+        elif a.cmd == "use":
+            if name not in collection(cam):
+                sys.exit(f"no mask '{name}' for {cam}; have: {', '.join(collection(cam))}")
+            await apply(ws, cam, mask_path(cam, name)); print("using", name)
         else:
-            L = await raw_frames(ws, INPUT[a.cam], a.frames)
-            m, cols, rows = build(L, a.pad, a.feather)
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if name not in ("edges", "vortex"):
+                sys.exit("make what? edges or vortex")
+            L = await raw_frames(ws, INPUT[cam], a.frames)
+            os.makedirs(mask_dir(cam), exist_ok=True)
+            path = mask_path(cam, name)
+            if name == "edges":
+                m, cols, rows = build(L, a.pad, a.feather)
+                print(f"{cam}: vertical lines at x = {cols}; horizontal at (eye, y0, y1) = {rows}")
+            else:
+                ep = mask_path(cam, "edges")
+                m, found = build_vortex(L, a.inset, a.feather, cv2.imread(ep, 0) if os.path.exists(ep) else None)
+                for e, (el, sc) in enumerate(found):
+                    print(f"{cam} eye {e}: " + (f"rim centre ({el[0][0]:.0f},{el[0][1]:.0f}) axes {el[1][0]:.0f} x {el[1][1]:.0f}, {100 * sc:.0f}% of the outline on the rim" if el else "rim NOT found"))
+                if any(el is None or sc < 0.6 for el, sc in found):
+                    sys.exit("rim not found reliably in both eyes; nothing written")
             cv2.imwrite(path, m)
-            print(f"{a.cam}: frame {L.shape[1]}x{L.shape[0]}; vertical lines at x = {cols}; horizontal at (eye, y0, y1) = {rows}")
-            print(f"covered {100 * (m < 128).mean():.1f}% of the frame -> {path}")
-            await apply(ws, a.cam, path)
+            print(f"kept {100 * (m > 128).mean():.1f}% of the frame -> {path}")
+            if not a.no_apply:
+                await apply(ws, cam, path)
     finally:
         await ws.disconnect()
 
