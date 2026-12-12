@@ -43,6 +43,7 @@ tabs:
   - id: stage
     title: Stage camera
     source: StereoPi stage   # the camera INPUT: the camera filter moved here from the nested scene on 2026-12-11 (half the pixels to shade)
+    layer: stage             # the program layer this tab switches and blends (the nested scene)
     info: |
       Nested scene "stage": the stage StereoPi (real stereo camera, side-by-side, via a Blackmagic UltraStudio) stretched to the canvas. It sits ABOVE the synth and the room camera in the program, blend mode normal, so whatever the key keeps covers the layers beneath.
 
@@ -160,8 +161,8 @@ virtual:
       info: "Total depth offset folded into every layer, in canvas px of disparity (+ = toward you). Moving it shifts the synth plane, both camera convergences and both camera window depths together."
     targets:
       - [Video Capture Device, stereo splat, plane_px]
-      - [stage, camera, convergence]
-      - [stage, camera, window_offset]
+      - [StereoPi stage, camera, convergence]
+      - [StereoPi stage, camera, window_offset]
       - [room, camera, convergence]
       - [room, camera, window_offset]
 

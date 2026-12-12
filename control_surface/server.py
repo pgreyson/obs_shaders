@@ -253,6 +253,7 @@ class Surface:
                 ltext = info.get("layers") or {}
                 layers = [{"scene": sc, "id": it["sceneItemId"], "name": it["sourceName"],
                            "on": it["sceneItemEnabled"], "info": ltext.get(it["sourceName"], ""),
+                           "blend": it.get("sceneItemBlendMode", "OBS_BLEND_NORMAL"),
                            "legacy": it["sourceName"] in (info.get("legacy_layers") or [])}
                           for it in sorted(items, key=lambda i: i["sceneItemIndex"])]
         for inp in (await o.call("GetInputList")).get("inputs", []):
@@ -305,7 +306,10 @@ class Surface:
                 stages.append({"title": "Other", "filters": rest})
             tabs.append({"id": t["id"], "title": t["title"], "source": src, "info": t.get("info", ""),
                          "stages": stages, "layers": bool(t.get("layers")), "legacy": bool(t.get("legacy")),
-                         "layer": next((l["id"] for l in layers if l["name"] == src), None)})
+                         # `layer:` names the program layer when the tab's source is not the layer
+                         # itself (the stage camera's filter sits on its input, the layer is the scene)
+                         "layer": next((l["id"] for l in layers if l["name"] == t.get("layer", src)), None)})
+            used.add(t.get("layer", src))
         for src, fl in by_source.items():
             if src not in used:
                 tabs.append({"id": "src-" + src, "title": src, "source": src,
@@ -524,6 +528,14 @@ class Surface:
         elif t == "item":
             await self.obs.call("SetSceneItemEnabled", {"sceneName": m["scene"], "sceneItemId": int(m["id"]),
                                                         "sceneItemEnabled": bool(m["on"])})
+        elif t == "blend":      # how a layer is mixed over the ones below it
+            await self.obs.call("SetSceneItemBlendMode", {"sceneName": m["scene"], "sceneItemId": int(m["id"]),
+                                                          "sceneItemBlendMode": str(m["mode"])})
+            for l in (self.model or {}).get("layers", []):
+                if l["scene"] == m["scene"] and l["id"] == int(m["id"]):
+                    l["blend"] = str(m["mode"])
+            await self.send_all({"t": "blend", "scene": m["scene"], "id": int(m["id"]), "mode": str(m["mode"])})
+            self.touch_save()
         elif t == "cvclear":
             if "cv" in self.schema[(m["s"], m["f"])][m["k"]]:
                 self.to_bridge({"source": m["s"], "filter": m["f"], "property": m["k"], "clear": True})

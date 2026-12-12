@@ -92,6 +92,7 @@ main { padding: 12px 12px calc(40px + env(safe-area-inset-bottom)); max-width: 1
 .layers .lrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
 .layers .lrow:first-child { border-top: 0; }
 .layers .lname { flex: 1; font-weight: 600; }
+select.blend { background: var(--panel2); color: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; }
 .layers .lhint { font-size: 11px; color: var(--dim); }
 
 #sheet { position: fixed; inset: 0; z-index: 50; display: none; background: rgba(0,0,0,.55); }
@@ -157,6 +158,21 @@ const ctl = new Map();      // "source\x01filter\x01key" -> control {set(v), bus
 const cards = new Map();    // "source\x01filter" -> {setOn}
 const filt = new Map();     // "source\x01filter" -> filter object of the model (all tabs)
 const layerSw = new Map();  // "scene\x01id" -> setOn
+// Blend mode of a program layer (how it is mixed over the layers below). Labels say what the
+// mode does to the picture; several selects can show the same layer, so they are kept in step.
+const BLENDS = [["OBS_BLEND_NORMAL", "Normal (covers)"], ["OBS_BLEND_SCREEN", "Screen (black vanishes)"],
+  ["OBS_BLEND_ADDITIVE", "Add (brighter)"], ["OBS_BLEND_LIGHTEN", "Lighten (brighter wins)"],
+  ["OBS_BLEND_MULTIPLY", "Multiply (darkens)"], ["OBS_BLEND_DARKEN", "Darken (darker wins)"],
+  ["OBS_BLEND_SUBTRACT", "Subtract"]];
+const blendSel = new Map();  // "scene\x01id" -> [select, ...]
+function makeBlend(l) {
+  const s = document.createElement("select"); s.className = "blend"; s.title = "Blend mode";
+  for (const [v, t] of BLENDS) { const o = document.createElement("option"); o.value = v; o.textContent = t; s.append(o); }
+  s.value = l.blend || "OBS_BLEND_NORMAL";
+  s.onchange = () => { l.blend = s.value; send({ t: "blend", scene: l.scene, id: l.id, mode: s.value }); };
+  const k = K(l.scene, l.id); blendSel.set(k, (blendSel.get(k) || []).concat([s]));
+  return s;
+}
 const closed = new Set(store.get("closed", []));
 const K = (...a) => a.join("\x01");
 
@@ -176,6 +192,8 @@ function connect() {
     else if (m.t === "en") { const f = filt.get(K(m.s, m.f)); if (f) f.on = m.on; const c = cards.get(K(m.s, m.f)); if (c) c.setOn(m.on); }
     else if (m.t === "item") { const l = (model ? model.layers : []).find((x) => x.scene === m.scene && x.id === m.id); if (l) l.on = m.on;
       const c = layerSw.get(K(m.scene, m.id)); if (c) c(m.on); }
+    else if (m.t === "blend") { const l = (model ? model.layers : []).find((x) => x.scene === m.scene && x.id === m.id); if (l) l.blend = m.mode;
+      for (const s of blendSel.get(K(m.scene, m.id)) || []) s.value = m.mode; }
     else if (m.t === "field") drawScope(m);
     else if (m.t === "status") setLink(m);
     else if (m.t === "saved") flashSaved();
@@ -437,7 +455,7 @@ function makeLayers(tab) {
     const r = el("div", "lrow"), sw = el("button", "sw" + (l.on ? " on" : ""));
     sw.onclick = () => { l.on = !l.on; sw.classList.toggle("on", l.on); send({ t: "item", scene: l.scene, id: l.id, on: l.on }); };
     layerSw.set(K(l.scene, l.id), (on) => { l.on = on; sw.classList.toggle("on", on); });
-    r.append(sw, el("div", "lname", l.name), infoBtn(() => sheet(l.name, "Layer in “" + l.scene + "”", [["p", l.info || "No description yet (add one under layers: in info.yaml)."]])));
+    r.append(sw, el("div", "lname", l.name), makeBlend(l), infoBtn(() => sheet(l.name, "Layer in “" + l.scene + "”", [["p", l.info || "No description yet (add one under layers: in info.yaml)."]])));
     body.append(r);
   }
   card.append(head, body);
@@ -491,7 +509,7 @@ function paramInfo(c) {
 
 // ---------------------------------------------------------------- render
 function render() {
-  ctl.clear(); cards.clear(); layerSw.clear();
+  ctl.clear(); cards.clear(); layerSw.clear(); blendSel.clear();
   const tabs = $("#tabs"), main = $("#main");
   tabs.textContent = ""; main.textContent = "";
   if (!model.tabs.length) { main.append(el("div", null, "OBS reported no filters.")); return; }
@@ -514,7 +532,7 @@ function render() {
     const paintL = () => { sw.classList.toggle("on", lay.on); txt.textContent = lay.on ? "Layer ON in program" : "Layer OFF (hidden)"; txt.style.color = lay.on ? "var(--on)" : "var(--bad)"; };
     sw.onclick = () => { lay.on = !lay.on; paintL(); send({ t: "item", scene: lay.scene, id: lay.id, on: lay.on }); };
     layerSw.set(K(lay.scene, lay.id), (v) => { lay.on = v; paintL(); });
-    paintL(); th.append(sw, txt);
+    paintL(); th.append(sw, txt, makeBlend(lay));
   }
   th.append(el("span", null, "“" + tab.source + "” · " + n + " filters, " + on + " enabled · runs top to bottom"));
   main.append(th);
