@@ -345,6 +345,27 @@ float key_at(float2 uv)
     return smoothstep(luma_min, luma_min + luma_smooth, key_value(aligned(uv).rgb));
 }
 
+// Fill taps only ask "is the key >= 0.5 here?". With the luma key every step of
+// key_value is monotonic per channel, so the answer follows from the raw channel
+// range against one threshold worked out once per pixel (xT, see keyed()):
+// brightest channel below it = no, darkest at or above it = yes. Only mixed
+// pixels pay for the full key_value, and no tap pays for aligned()'s masking.
+// `fast` is off for the chroma keys and for mask_common, which take key_at().
+float hit_at(float2 p, float2 offuv, float xT, float xmin, float xmax, bool fast)
+{
+    if (!fast)
+        return step(0.5, key_at(p));
+    float2 s = p - offuv;
+    if (s.x < xmin || s.x > xmax || s.y < 0.0 || s.y > 1.0)
+        return step(xT, 0.0);            // revealed area reads as black, as in aligned()
+    float3 c = image.Sample(textureSampler, s).rgb;
+    float mx = max(c.r, max(c.g, c.b));
+    if (mx < xT) return 0.0;
+    float mn = min(c.r, min(c.g, c.b));
+    if (mn >= xT) return 1.0;
+    return step(0.5, smoothstep(luma_min, luma_min + luma_smooth, key_value(c)));
+}
+
 float4 keyed(float2 uv)
 {
     float4 src = aligned(uv);
@@ -359,30 +380,42 @@ float4 keyed(float2 uv)
         float xmin = lerp(0.5, 0.0, is_left) + 0.5 / uv_size.x;
         float xmax = lerp(1.0, 0.5, is_left) - 0.5 / uv_size.x;
         float2 px = 1.0 / uv_size;
+        // per-pixel constants for hit_at(): this eye's alignment shift, and the raw
+        // channel value at which the luma key crosses 0.5 (key_value run backwards)
+        bool fast = (key_source < 0.5) && !mask_common;
+        float2 offuv = float2(lerp(right_x - 0.5 * convergence, left_x + 0.5 * convergence, is_left),
+                              lerp(right_y, left_y, is_left)) * px;
+        float kT = luma_min + 0.5 * luma_smooth;
+        float yT = (kT - key_brightness - 0.5) / max(key_contrast, 0.001) + 0.5;
+        float xT = pow(max(yT, 0.0), max(key_gamma, 0.01)) / max(key_gain, 0.0001);
+        if (kT > 1.0) xT = 1e6;
         // cheap pre-test: 8 taps at the full radius. Open background far from the
         // object sees nothing and exits here (most of the frame); a pocket inside
         // the silhouette sees foreground on several sides.
         float pre = 0.0;
+        float2 qd = float2(1.0, 0.0);   // direction, turned 45 degrees per tap (no trig per tap)
         for (float q = 0.0; q < 8.0; q += 1.0) {
-            float qa = q * 0.78539816;  // 2*pi/8
-            float2 p = uv + float2(cos(qa), sin(qa)) * fill_radius * px;
+            float2 p = uv + qd * fill_radius * px;
+            qd = float2(qd.x - qd.y, qd.x + qd.y) * 0.70710678;
             p.x = clamp(p.x, xmin, xmax); p.y = clamp(p.y, 0.0, 1.0);
-            pre += step(0.5, key_at(p));
+            pre += hit_at(p, offuv, xT, xmin, xmax, fast);
+            if (pre + (7.0 - q) < 3.0) break;   // cannot reach 3 any more
         }
         if (pre < 3.0)
             return float4(src.rgb, src.a * lerp(1.0, a, key_amount));
         float hits = 0.0;
         // 16 directions around the compass (float counters: GLSL has no int*float)
+        float2 dir = float2(1.0, 0.0);  // turned 22.5 degrees per direction
         for (float d = 0.0; d < 16.0; d += 1.0) {
-            float ang = d * 0.39269908;  // 2*pi/16
-            float2 dir = float2(cos(ang), sin(ang));
+            if (d > 0.5)
+                dir = float2(dir.x * 0.92387953 - dir.y * 0.38268343, dir.x * 0.38268343 + dir.y * 0.92387953);
             float hit = 0.0;
             for (float s = 1.0; s <= 24.0; s += 1.0) {
                 if (s > fill_steps) break;
                 float r = fill_radius * s / fill_steps;
                 float2 p = uv + dir * r * px;
                 if (p.x < xmin || p.x > xmax || p.y < 0.0 || p.y > 1.0) break;
-                if (key_at(p) >= 0.5) { hit = 1.0; break; }
+                if (hit_at(p, offuv, xT, xmin, xmax, fast) >= 0.5) { hit = 1.0; break; }
             }
             hits += hit;
         }
