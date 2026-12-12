@@ -9,6 +9,11 @@ for p in $PIDS; do kill -TERM "$p" 2>/dev/null || true; done
 for _ in $(seq 1 10); do pgrep -f "^/Applications/OBS.app/Contents/MacOS/OBS" >/dev/null || break; sleep 1; done
 for p in $(pgrep -f "^/Applications/OBS.app/Contents/MacOS/OBS" || true); do kill -KILL "$p" 2>/dev/null || true; done
 sleep 1
+# Previews off at launch: every OBS window's preview pane is a second full render at display
+# rate. Measured 2026-12-11: main's pane cost main ~10 ms per frame, the four relays' panes ~7 ms
+# more between them. The picture is watched on the projectors, not in these panes. To see one
+# again: right-click the grey preview area in that OBS window > Enable Preview.
+sed -i '' 's/^PreviewEnabled=true$/PreviewEnabled=false/' "$HOME/Library/Application Support/obs-studio/user.ini" 2>/dev/null || true
 open -n "/Applications/OBS.app" --args --multi --disable-shutdown-check --profile 'elegato->full_sbs' \
     --collection 'elegato->full_sbs' --websocket_port 4455 --startvirtualcam
 echo "main relaunched"

@@ -83,6 +83,11 @@ for _ in 1 2 3 4 5; do
 done
 
 echo "Launching Viture instance (ws :$VITURE_WS_PORT)..."
+# Previews off at launch: every OBS window's preview pane is a second full render at display
+# rate. Measured 2026-12-11: main's pane cost main ~10 ms per frame, the four relays' panes ~7 ms
+# more between them. The picture is watched on the projectors, not in these panes. To see one
+# again: right-click the grey preview area in that OBS window > Enable Preview.
+sed -i '' 's/^PreviewEnabled=true$/PreviewEnabled=false/' "$HOME/Library/Application Support/obs-studio/user.ini" 2>/dev/null || true
 open -n "$OBS_APP_MAIN" --args \
     --multi --disable-shutdown-check \
     --profile "$VITURE_PROFILE" \
