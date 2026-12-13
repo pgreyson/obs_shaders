@@ -14,6 +14,9 @@ selector and `use` pick one.
   camera_mask.py list  [stage]
   camera_mask.py use   [stage] NAME          load that mask (also reloads it after repainting)
   camera_mask.py off   [stage]
+  camera_mask.py feather [stage] [NAME] PX   soften that mask's edges by about PX px each way
+                                             (NAME defaults to the mask in use; each run adds
+                                             to the softness already there)
   camera_mask.py make  [stage] edges         cover the straight bright lines (glass box edges)
   camera_mask.py make  [stage] vortex        keep only the inside of the dish: its rim and
                                              everything outside it are covered  [--inset 30]
@@ -213,7 +216,7 @@ async def apply(ws, cam, path, enable=True):
 
 async def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=("list", "use", "off", "make"))
+    ap.add_argument("cmd", choices=("list", "use", "off", "make", "feather"))
     ap.add_argument("args", nargs="*", help="[camera] [mask name]")
     ap.add_argument("--pad", type=int, default=12, help="edges: px added each side of a line (camera px)")
     ap.add_argument("--inset", type=int, default=30, help="vortex: px the kept area is pulled inside the rim")
@@ -231,6 +234,22 @@ async def main():
         if a.cmd == "off":
             await fl.call(ws, "SetSourceFilterSettings", {"sourceName": INPUT[cam], "filterName": FILTER, "filterSettings": {"mask_enable": False}, "overlay": True})
             print("mask off")
+        elif a.cmd == "feather":
+            px = float(rest.pop()) if rest and rest[-1].replace(".", "", 1).isdigit() else 30.0
+            name = rest[0] if rest else None
+            if name is None:
+                st = (await fl.call(ws, "GetSourceFilter", {"sourceName": INPUT[cam], "filterName": FILTER}))["filterSettings"]
+                name = os.path.splitext(os.path.basename(st.get("mask_image") or ""))[0]
+            if name not in collection(cam):
+                sys.exit(f"no mask '{name}' for {cam}; have: {', '.join(collection(cam))}")
+            path = mask_path(cam, name)
+            m = cv2.imread(path, 0)
+            w = m.shape[1] // 2
+            # each eye on its own, so one eye's mask never bleeds across the seam
+            m = np.hstack([cv2.GaussianBlur(h, (0, 0), px / 2.5, borderType=cv2.BORDER_REPLICATE) for h in (m[:, :w], m[:, w:])])
+            cv2.imwrite(path, m)
+            print(f"{name}: edges softened by ~{px:g} px; fully kept {100 * (m > 250).mean():.1f}%, partly {100 * ((m > 4) & (m <= 250)).mean():.1f}% of the frame")
+            await apply(ws, cam, path)
         elif a.cmd == "use":
             if name not in collection(cam):
                 sys.exit(f"no mask '{name}' for {cam}; have: {', '.join(collection(cam))}")

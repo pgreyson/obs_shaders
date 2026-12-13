@@ -312,12 +312,20 @@ uniform float canvas_scale<
 #define LUMA_W float3(0.299, 0.587, 0.114)
 #define TAU 6.2831853
 
+// 1 = keep the camera pixel, 0 = covered; greys in the image are a soft edge
+float mask_value(float2 suv)
+{
+    if (!mask_enable)
+        return 1.0;
+    float3 m = mask_image.Sample(textureSampler, suv).rgb;
+    return (m.r + m.g + m.b) / 3.0;
+}
+
 float3 mask_paint(float3 c, float2 suv)
 {
     if (!mask_enable)
         return c;
-    float3 m = mask_image.Sample(textureSampler, suv).rgb;
-    return lerp(float3(mask_level, mask_level, mask_level), c, (m.r + m.g + m.b) / 3.0);
+    return lerp(float3(mask_level, mask_level, mask_level), c, mask_value(suv));
 }
 
 // ---- fill the frame (always on, 2026-12-11) ---------------------------------
@@ -348,7 +356,9 @@ float fill_zoom()
 }
 
 // ---- stage 1: the camera frame after alignment (was sbs_align's output) ----
-float4 aligned(float2 uv)
+// xyz = this pixel's camera colour before the mask image, w = the mask value there, or
+// w < 0 where this eye has no source content (transparent)
+float4 aligned_raw(float2 uv)
 {
     float is_left = step(uv.x, 0.5);
     float lx = left_x + 0.5 * convergence;     // effective per-eye x shifts
@@ -367,7 +377,7 @@ float4 aligned(float2 uv)
         float y0 = max(max(0.0, left_y), max(0.0, right_y));
         float y1 = eye_px.y + min(min(0.0, left_y), min(0.0, right_y));
         if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1)
-            return float4(0.0, 0.0, 0.0, 0.0);   // only one eye sees this: transparent
+            return float4(0.0, 0.0, 0.0, -1.0);   // only one eye sees this: transparent
     }
 
     // shift content by +off pixels = sample -off pixels upstream; the fill zoom enlarges
@@ -381,16 +391,22 @@ float4 aligned(float2 uv)
 
     // revealed area (no source content for this eye) -> transparent
     if (suv.x < xmin || suv.x > xmax || suv.y < 0.0 || suv.y > 1.0)
-        return float4(0.0, 0.0, 0.0, 0.0);
+        return float4(0.0, 0.0, 0.0, -1.0);
 
     // keep samples half a texel inside the eye half: no wrap, no bleed
     float2 half_px = 0.5 / uv_size;
     suv.x = clamp(suv.x, xmin + half_px.x, xmax - half_px.x);
     suv.y = clamp(suv.y, half_px.y, 1.0 - half_px.y);
 
-    float4 c = image.Sample(textureSampler, suv);
-    c.rgb = mask_paint(c.rgb, suv);
-    return c;
+    return float4(image.Sample(textureSampler, suv).rgb, mask_value(suv));
+}
+
+float4 aligned(float2 uv)
+{
+    float4 r = aligned_raw(uv);
+    if (r.w < 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return float4(lerp(float3(mask_level, mask_level, mask_level), r.rgb, r.w), 1.0);
 }
 
 // ---- stage 2: the key (was camera_key) -----------------------------------
@@ -442,11 +458,29 @@ float hit_at(float2 p, float2 offuv, float xT, float xmin, float xmax, bool fast
 
 float4 keyed(float2 uv)
 {
-    float4 src = aligned(uv);
-    if (!key_enable || key_amount < 0.001 || src.a <= 0.0)
+    float4 raw = aligned_raw(uv);
+    if (raw.w < 0.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    float3 lvl = float3(mask_level, mask_level, mask_level);
+    float4 src = float4(lerp(lvl, raw.rgb, raw.w), 1.0);
+    if (!key_enable || key_amount < 0.001)
         return src;
 
-    float a = smoothstep(luma_min, luma_min + luma_smooth, key_value(src.rgb));
+    // The key is taken from the camera pixel itself and then cross-faded with the key of
+    // the covered level by the mask value, so a grey (feathered) mask edge is a soft
+    // cut-off. Keying the already darkened pixel would turn the fade back into a hard
+    // edge where it crosses the threshold.
+    float a = smoothstep(luma_min, luma_min + luma_smooth, key_value(raw.rgb));
+    if (raw.w < 0.999) {
+        float a_cov = smoothstep(luma_min, luma_min + luma_smooth, key_value(lvl));
+        float Ao = lerp(1.0, a, key_amount);
+        float Ac = lerp(1.0, a_cov, key_amount);
+        float A = lerp(Ac, Ao, raw.w);
+        float3 rgb = (raw.rgb * Ao * raw.w + lvl * Ac * (1.0 - raw.w)) / max(A, 0.0001);
+        if (raw.w < 0.001 || fill_radius <= 0.5)
+            return float4(rgb, A);
+        a = lerp(a_cov, a, raw.w);
+    }
 
     if (a < 0.5 && fill_radius > 0.5) {
         // this eye's horizontal span (never let rays cross the seam)

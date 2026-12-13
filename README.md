@@ -334,6 +334,13 @@ kept disabled for rollback (enable it and disable the input one). The room camer
 still on the `room` scene, because that scene item is rotated 180 degrees. Tools look the location
 up in `FILTER_AT` (`tools/stereo_field.py`); `tools/camera_chain.py reload` covers both places.
 
+**Soft edges.** Greys in a mask are a soft cut-off: the shader takes the key from the camera
+pixel itself and cross-fades it with the covered level by the mask value (keying the darkened
+pixel instead would turn the fade back into a hard edge at the key threshold).
+`tools/camera_mask.py feather [stage] [NAME] PX` blurs a mask's edges by about PX px each way,
+each eye separately; it adds to the softness already in the file, so remake the mask to start
+over. The `vortex` mask was feathered by 30 px on 2026-12-12.
+
 ## Unattended start after a power cycle (`tools/boot_rig.command`)
 
 A launch agent (`tools/com.obs-shaders.rig.plist`, copied to `~/Library/LaunchAgents`) opens
