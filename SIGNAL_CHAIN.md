@@ -338,3 +338,15 @@ ceiling; keep relays shader-free and prefer VideoToolbox. OBS pinned to 32.1.2.
   auto-converge from a measured median disparity (`tools/stereo_field.py converge`) is the natural next step.
 - Google OAuth app for `youtube_live` is still in *Testing*: re-run `yt_live.py auth`
   weekly until "Publish app" is enabled.
+
+## Camera feedback frame (2026-12-19)
+
+Main scene `camera_feedback`: both eyes of the stage or room camera laid over each other in one
+mono 1920x1080 frame, meant to be sent back into the synth. Filters on the scene: `sbs overlay`
+(`sbs_overlay.shader`: blend mode, converge, balance, gain) then `crop to 1920`. It is not part of
+the program and costs nothing until a projector shows it. Driven by `tools/camera_feedback.py`
+(`setup`, `use stage|room`, `set mode=… converge_px=…`, `monitors`, `open N`, `shot`).
+
+It is a scene in main, not its own instance, because each Blackmagic box feeds one OBS instance
+and the single OBS Virtual Camera is already carrying main's program. The stage picture arrives
+keyed and masked (main's `camera` filter sits on that input); the room picture is raw.
