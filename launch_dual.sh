@@ -144,7 +144,10 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
       || echo "  (projector display not found — plug it in and run: projector/projector.py open)" ) &
 
 # Program output on the Viture + virtual camera check (tools/after_launch.py).
-( "$HERE/control_bridge/.venv/bin/python3" "$HERE/tools/after_launch.py" || true ) &
+# Then the camera feedback frame: scene, overlay settings and its projector on the HDMI output
+# that feeds the composite converter (obs_config/camera_feedback.json).
+( "$HERE/control_bridge/.venv/bin/python3" "$HERE/tools/after_launch.py" || true
+  "$HERE/control_bridge/.venv/bin/python3" "$HERE/tools/camera_feedback.py" restore --open || true ) &
 
 # Audio watchdog: re-arms each instance's Elgato audio capture when it silently stalls
 # (tools/audio_watchdog.py). Detached so it outlives this shell; skipped if already running.

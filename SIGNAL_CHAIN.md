@@ -1,4 +1,4 @@
-# Signal chain — status as of 2026-11-07
+# Signal chain — status as of 2026-11-07 (camera feedback path added 2026-12-20)
 
 Source-to-screen map of the live rig. Kept current by hand; when something here
 changes, change it here too. Config snapshots live in [`obs_config/`](obs_config/),
@@ -13,6 +13,8 @@ StereoPi (stereo lens) ─HDMI─► Blackmagic UltraStudio ─┐      ▼
                      MAIN  elegato->full_sbs  (3840×1080, ws :4455, the only shaders)
                        Scene = synth layer (Elgato + chain)  ⊕  camera_chain (screen/keyed)
                                     │ program ─► OBS Virtual Camera
+                                    │ scene camera_feedback (both camera eyes merged, mono) ─► projector on
+                                    │   the Mac's HDMI out ─► composite converter ─► Edirol V4 ─► video synth
                                     │ Mic/Aux ─► monitor → VITURE glasses (+15 dB, limiter)
           ┌─────────────────────────┼──────────────────────────┐
           ▼                         ▼                          ▼
@@ -339,21 +341,54 @@ ceiling; keep relays shader-free and prefer VideoToolbox. OBS pinned to 32.1.2.
 - Google OAuth app for `youtube_live` is still in *Testing*: re-run `yt_live.py auth`
   weekly until "Publish app" is enabled.
 
-## Camera feedback frame (2026-12-19)
+## Camera feedback frame (2026-12-19, updated 2026-12-20)
+
+A camera picture sent back INTO the synth, closing a loop through the room:
+
+```
+StereoPi stage (or room) ─► main scene `camera_feedback` ─► fullscreen projector on the Mac's
+HDMI output (the unnamed 1280x720 display, 50 Hz) ─► HDMI-to-composite converter ─► Edirol V4
+(mixed there with another loop) ─► video synth ─► Elgato ─► main's synth layer
+```
 
 Main scene `camera_feedback`: both eyes of the stage or room camera laid over each other in one
-mono 1920x1080 frame, meant to be sent back into the synth. Filters on the scene: `sbs overlay`
-(`sbs_overlay.shader`: blend mode, converge, balance, gain) then `crop to 1920`. It is not part of
-the program and costs nothing until a projector shows it. Driven by `tools/camera_feedback.py`
-(`setup`, `use stage|room`, `set mode=… converge_px=…`, `monitors`, `open N`, `shot`).
+mono 1920x1080 frame. Filters on the scene: `sbs overlay` (`sbs_overlay.shader`: blend mode,
+converge, balance, gain) then `crop to 1920`. It is not part of the program and costs nothing
+until a projector shows it (measured with the projector open: main still 30 fps).
 
 It is a scene in main, not its own instance, because each Blackmagic box feeds one OBS instance
 and the single OBS Virtual Camera is already carrying main's program. The stage picture arrives
 keyed and masked (main's `camera` filter sits on that input); the room picture is raw.
 
+**Where it is saved.** OBS keeps the scene and filters in main's scene collection, which is NOT
+in git, and never saves projector windows. The repo copy is
+[`obs_config/camera_feedback.json`](obs_config/camera_feedback.json): which camera, the overlay
+settings, and the size of the output display. `tools/camera_feedback.py`:
+
+| command | does |
+|---|---|
+| `setup` | create the scene, camera items and filters (idempotent) |
+| `use stage\|room` | which camera |
+| `set mode=… converge_px=… balance=… gain=…` | overlay settings (mode 0 average, 1 add, 2 screen, 3 lighten, 4 difference) |
+| `auto` | measure the eye offset from one frame and set `converge_px` (depth_sidecar venv) |
+| `save [N]` | write the live settings to the json; N = monitor index of the output display |
+| `restore [--open]` | setup + apply the json; `--open` opens the projector on the display of the saved size |
+| `monitors`, `open N`, `shot [FILE]` | list displays, open the projector by index, save the frame |
+
+After changing settings you want kept, run `save` and commit the json. `launch_dual.sh` and
+`tools/relaunch_main.sh` run `restore --open` after main comes up, so the output returns by
+itself. If two attached displays are 1280x720 it opens nothing and says so.
+
 **Lining the eyes up.** As shot, the two eyes sit about 11% of the frame width apart at the stage
-subject, so the overlay shows a double picture. `tools/camera_feedback.py auto` (run with the
-depth_sidecar venv) measures the offset from one frame and sets `converge_px` so the subject
-coincides (54 on 2026-12-20). Re-run it after moving the camera or changing the stage camera's
-own convergence. One shift fits one depth: objects nearer or farther than the subject stay
-slightly doubled. A small vertical offset (about 1% of the height) is not corrected.
+subject, so the overlay shows a double picture. `auto` cancels that (converge 54 on 2026-12-20).
+Re-run it after moving the camera or changing the stage camera's own convergence. One shift fits
+one depth: objects nearer or farther than the subject stay slightly doubled. A vertical offset
+of about 1% of the height is not corrected.
+
+**Brightness.** A keyed stage on black is dim in 50/50 average; add at gain 2 is the current
+setting. Lower the gain or use lighten if it clips on the V4.
+
+**Things that have gone wrong.** The projector on that output was once replaced by a raw
+`StereoPi room` projector (2026-12-20): the synth then showed a frozen room still, side by side.
+Check main's window list for `Projector - Source: camera_feedback`. The output display runs at
+50 Hz; whether the converter and V4 expect PAL or NTSC has not been checked.

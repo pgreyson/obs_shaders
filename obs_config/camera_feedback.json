@@ -1,0 +1,13 @@
+{
+ "camera": "stage",
+ "overlay": {
+  "mode": 1,
+  "converge_px": 54.0,
+  "balance": 0.5,
+  "gain": 2.0
+ },
+ "output_display": {
+  "width": 1280,
+  "height": 720
+ }
+}

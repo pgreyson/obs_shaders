@@ -12,6 +12,12 @@ instance cannot share the cameras). Nothing is rendered until a projector shows 
   camera_feedback.py monitors           displays OBS can project on
   camera_feedback.py open N             fullscreen projector of the scene on monitor index N
   camera_feedback.py shot [FILE]        save the frame as a picture
+  camera_feedback.py auto               measure the eye offset and set converge_px (needs the
+                                        depth_sidecar venv: numpy + cv2)
+  camera_feedback.py save [N]           write camera, overlay settings and output display to
+                                        obs_config/camera_feedback.json (tracked in git); N = monitor index of the output
+  camera_feedback.py restore [--open]   setup + apply that file; --open also opens the projector
+                                        on the saved display (matched by its size)
 
 Note: the STAGE picture arrives after main's `camera` filter (key, mask, window), because that
 filter sits on the input itself; the room picture is the raw camera.
@@ -27,6 +33,8 @@ SCENE = "camera_feedback"
 CAMS = {"stage": "StereoPi stage", "room": "StereoPi room"}
 FLIP = {"room": True}            # the room rig hangs upside down (same flip as main's `room` scene)
 SHADER = os.path.join(HERE, "..", "sbs_overlay.shader")
+SAVED = os.path.join(HERE, "..", "obs_config", "camera_feedback.json")
+KEYS = {"mode": 0, "converge_px": 0.0, "balance": 0.5, "gain": 1.0}     # shader defaults
 
 
 async def call(ws, req, data=None, ok=True):
@@ -111,6 +119,42 @@ async def auto(ws):
                                                "filterSettings": {"converge_px": round(480 * fx, 1)}, "overlay": True})
 
 
+async def save(ws, monitor=None):
+    import json
+    have = await items(ws)
+    st = (await call(ws, "GetSourceFilter", {"sourceName": SCENE, "filterName": "sbs overlay"}))["filterSettings"]
+    old = json.load(open(SAVED)) if os.path.exists(SAVED) else {}
+    out = {"camera": next((k for k, s in CAMS.items() if have[s]["sceneItemEnabled"]), "stage"),
+           "overlay": {k: st.get(k, d) for k, d in KEYS.items()},
+           "output_display": old.get("output_display")}
+    if monitor is not None:
+        m = next(m for m in (await call(ws, "GetMonitorList"))["monitors"] if m["monitorIndex"] == monitor)
+        out["output_display"] = {"width": m["monitorWidth"], "height": m["monitorHeight"]}
+    json.dump(out, open(SAVED, "w"), indent=1); open(SAVED, "a").write("\n")
+    print("saved", os.path.relpath(SAVED), out)
+
+
+async def restore(ws, open_projector):
+    import json
+    cfg = json.load(open(SAVED))
+    await setup(ws)
+    have = await items(ws)
+    for k, s in CAMS.items():
+        await call(ws, "SetSceneItemEnabled", {"sceneName": SCENE, "sceneItemId": have[s]["sceneItemId"],
+                                               "sceneItemEnabled": k == cfg["camera"]})
+    await call(ws, "SetSourceFilterSettings", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                               "filterSettings": cfg["overlay"], "overlay": True})
+    d = cfg.get("output_display")
+    if open_projector and d:
+        hit = [m for m in (await call(ws, "GetMonitorList"))["monitors"]
+               if (m["monitorWidth"], m["monitorHeight"]) == (d["width"], d["height"])]
+        if len(hit) == 1:
+            await call(ws, "OpenSourceProjector", {"sourceName": SCENE, "monitorIndex": hit[0]["monitorIndex"]})
+            print("projector opened on monitor", hit[0]["monitorIndex"])
+        else:
+            print(f"projector NOT opened: {len(hit)} displays are {d['width']}x{d['height']} (use `monitors` and `open N`)")
+
+
 async def main():
     a = sys.argv[1:] or ["status"]
     ws = await fl.connect()
@@ -133,6 +177,10 @@ async def main():
             await call(ws, "SetSourceFilterSettings", {"sourceName": SCENE, "filterName": "sbs overlay",
                                                        "filterSettings": st, "overlay": True})
             await status(ws)
+        elif a[0] == "save":
+            await save(ws, int(a[1]) if len(a) > 1 else None)
+        elif a[0] == "restore":
+            await restore(ws, "--open" in a); await status(ws)
         elif a[0] == "auto":
             await auto(ws); await status(ws)
         elif a[0] == "monitors":

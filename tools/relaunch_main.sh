@@ -29,6 +29,8 @@ pkill -f "[Pp]ython3? bridge\.py$" 2>/dev/null || pkill -f "control_bridge/bridg
 sleep 3
 pkill -KILL -f "[Pp]ython3? bridge\.py$" 2>/dev/null || true
 "$(dirname "$0")/../control_bridge/.venv/bin/python3" "$(dirname "$0")/after_launch.py" || true
+# camera feedback frame back on its HDMI output (obs_config/camera_feedback.json)
+"$(dirname "$0")/../control_bridge/.venv/bin/python3" "$(dirname "$0")/camera_feedback.py" restore --open || true
 sleep 1
 ( cd "$(dirname "$0")/../control_bridge" && nohup .venv/bin/python3 bridge.py > /tmp/owl_bridge.log 2>&1 < /dev/null & )
 echo "bridge restarted"
