@@ -128,7 +128,7 @@ def build(L, pad, feather):
     return m, cols, rows
 
 
-def find_rim(l, rng):
+def find_rim(l, rng, seed=None):
     """The dish rim in one eye: the ellipse whose outline lies on the most bright thin ridges.
     Random 6-point fits (RANSAC), scored by how much of the outline is on a ridge."""
     H, W = l.shape
@@ -149,34 +149,80 @@ def find_rim(l, rng):
         hit[ok] = fat[y[ok].astype(int), x[ok].astype(int)] > 0
         return hit.mean()
 
-    best, bs = None, 0.0
+    # A soft map of the ridges gives the outline a slope to climb, and a strict one scores it.
+    soft = cv2.GaussianBlur(ridge.astype(np.float32), (0, 0), 4)
+    thin = cv2.dilate(ridge, np.ones((5, 5), np.uint8))
+
+    def outline(p):
+        t = np.deg2rad(p[4])
+        x = p[0] + p[2] / 2 * np.cos(th) * np.cos(t) - p[3] / 2 * np.sin(th) * np.sin(t)
+        y = p[1] + p[2] / 2 * np.cos(th) * np.sin(t) + p[3] / 2 * np.sin(th) * np.cos(t)
+        ok = (x >= 0) & (x < W) & (y >= 0) & (y < H)
+        return x[ok].astype(int), y[ok].astype(int)
+
+    def soft_score(p):
+        x, y = outline(p)
+        return float(np.minimum(soft[y, x], 0.25).sum()) / len(th)
+
+    def strict_score(p):
+        x, y = outline(p)
+        return float((thin[y, x] > 0).sum()) / len(th)
+
+    def climb(p):
+        p = np.array(p, float); best = soft_score(p)
+        for step in (16, 8, 4, 2, 1):
+            moved = True
+            while moved:
+                moved = False
+                for i in range(5):
+                    for d in (-step, step):
+                        q = p.copy(); q[i] += d * (0.25 if i == 4 else 1)
+                        if not (0.2 * W < min(q[2], q[3]) and max(q[2], q[3]) < 1.3 * H):
+                            continue
+                        sc = soft_score(q)
+                        if sc > best + 1e-6:
+                            best, p, moved = sc, q, True
+        return p
+
+    # Random fits alone were not enough (2026-12-20: with the box edges and lamp reflections in
+    # view the best of 1500 sat 35-100 px off the rim, on 72% of it). So: keep the best dozen
+    # random fits, let each climb to the nearest ridge outline, and take the one that ends up
+    # lying on the rim the most. `seed` (cx, cy, width, height in this eye's px) adds a start.
+    cands = []
     for _ in range(1500):
         el = cv2.fitEllipse(pts[rng.choice(len(pts), 6, replace=False)].reshape(-1, 1, 2))
         (cx, cy), (d1, d2), ang = el
         if not (0.2 * W < min(d1, d2) < 0.95 * W and 0.3 * H < max(d1, d2) < 1.3 * H and 0 < cx < W and 0 < cy < H):
             continue
-        sc = score(el)
-        if sc > bs:
-            best, bs = el, sc
-    if best is None:
+        cands.append((score(el), [cx, cy, d1, d2, ang]))
+    cands = [c[1] for c in sorted(cands, key=lambda c: -c[0])[:12]]
+    if seed is not None:
+        cands.append([seed[0], seed[1], seed[2], seed[3], 0.0])
+    if not cands:
         return None, 0.0
-    for _ in range(3):      # refine on the ridge points lying near the outline
-        (cx, cy), (d1, d2), ang = best
-        t = np.deg2rad(ang)
-        d = pts - [cx, cy]
-        u = d[:, 0] * np.cos(t) + d[:, 1] * np.sin(t)
-        v = -d[:, 0] * np.sin(t) + d[:, 1] * np.cos(t)
-        r = np.sqrt((u / (d1 / 2)) ** 2 + (v / (d2 / 2)) ** 2)
-        inl = np.abs(r - 1) < 0.03
-        if inl.sum() < 60:
-            break
-        el = cv2.fitEllipse(pts[inl].reshape(-1, 1, 2))
-        if score(el) >= bs:
-            best, bs = el, score(el)
-    return best, bs
+    best, bs = None, -1.0
+    for c in cands:
+        p = climb(c); sc = strict_score(p)
+        if sc > bs:
+            best, bs = p, sc
+    # the climb can settle on a neighbouring line (the rim is a double line inside box edges):
+    # retry from narrower / wider / shifted copies of the winner until none does better
+    improved = True
+    while improved:
+        improved = False
+        for fx in (0.88, 0.95, 1.0, 1.05, 1.12):
+            for fy in (0.95, 1.0, 1.05):
+                for dx in (-20, 0, 20):
+                    if fx == fy == 1.0 and dx == 0:
+                        continue
+                    p = climb([best[0] + dx, best[1], best[2] * fx, best[3] * fy, best[4]])
+                    sc = strict_score(p)
+                    if sc > bs + 0.01:
+                        best, bs, improved = p, sc, True
+    return ((best[0], best[1]), (best[2], best[3]), best[4]), bs
 
 
-def build_vortex(L, inset, feather, edges=None):
+def build_vortex(L, inset, feather, edges=None, seeds=None):
     """White inside the dish rim (pulled in by `inset` px so the rim itself is covered), black
     everywhere else. `edges`: an existing edges mask, used only to ignore the box edges while
     looking for the rim."""
@@ -189,7 +235,7 @@ def build_vortex(L, inset, feather, edges=None):
         l = L[:, x0:x0 + W // 2].copy()
         if edges is not None and edges.shape == L.shape:
             l[edges[:, x0:x0 + W // 2] < 250] = 0
-        el, sc = find_rim(l, rng)
+        el, sc = find_rim(l, rng, seeds[e] if seeds else None)
         found.append((el, sc))
         if el is None:
             continue
@@ -268,7 +314,7 @@ async def main():
                 m, found = build_vortex(L, a.inset, a.feather, cv2.imread(ep, 0) if os.path.exists(ep) else None)
                 for e, (el, sc) in enumerate(found):
                     print(f"{cam} eye {e}: " + (f"rim centre ({el[0][0]:.0f},{el[0][1]:.0f}) axes {el[1][0]:.0f} x {el[1][1]:.0f}, {100 * sc:.0f}% of the outline on the rim" if el else "rim NOT found"))
-                if any(el is None or sc < 0.6 for el, sc in found):
+                if any(el is None or sc < 0.8 for el, sc in found):
                     sys.exit("rim not found reliably in both eyes; nothing written")
             cv2.imwrite(path, m)
             print(f"kept {100 * (m > 128).mean():.1f}% of the frame -> {path}")
