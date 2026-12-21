@@ -54,6 +54,9 @@ tabs:
       - title: Replaced (kept off for rollback)
         legacy: true
         filters: [sbs align, camera key, camera out]
+    layer_stage:
+      title: Program layer (does not reach the camera feedback frame)
+      filters: [layer opacity]
 
   - id: room
     title: Room camera
@@ -387,7 +390,7 @@ shaders:
       opacity:
         label: Opacity
         section: Output
-        info: "Final strength of the camera layer over the layers beneath. 0 = invisible, 1 = whatever the key kept is fully opaque."
+        info: "Strength of the camera picture at its source: it fades the camera in the program AND in the camera feedback frame sent to the synth, so turning it down also dims whatever the synth makes of that feedback. To fade the camera over the synth in the program only, leave this at 1 and use Layer opacity (Program layer, at the bottom of the Stage camera tab)."
 
   synth_color:
     info: |
@@ -583,6 +586,18 @@ shaders:
         info: "Black band at the bottom of both eyes."
 
 native:
+  color_filter_v2:
+    info: |
+      OBS's own Color Correction filter, used here only for its Opacity. On the nested scene "stage" it fades the finished camera layer over the synth in the program. The camera feedback frame takes the camera before this point, so it is not affected.
+    params:
+      - key: opacity
+        type: float
+        min: 0
+        max: 1
+        step: 0.01
+        default: 1
+        label: Layer opacity
+        info: "How strongly the keyed camera covers the synth in the program. 0 = camera invisible, 1 = whatever the key kept is fully opaque. Does not change the feedback frame sent to the synth."
   stereo_splat_filter:
     info: |
       The stereo renderer (native plugin). Takes the flat synth picture with the baked depth in its alpha channel and draws the left and right eye by moving every source pixel sideways according to its depth. Output is full side-by-side, one eye per 1920 px half.

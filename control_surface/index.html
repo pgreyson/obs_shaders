@@ -196,7 +196,7 @@ function connect() {
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.t === "model") { model = m; filt.clear();
-      for (const t of m.tabs) for (const s of t.stages) for (const f of s.filters) filt.set(K(t.source, f.name), f);
+      for (const t of m.tabs) for (const s of t.stages) for (const f of s.filters) filt.set(K(f.src || t.source, f.name), f);
       render(); }
     else if (m.t === "v") { const f = filt.get(K(m.s, m.f));
       for (const k in m.k) { const c = ctl.get(K(m.s, m.f, k)); if (c) c.remote(m.k[k]); else if (f) f.values[k] = m.k[k]; } }
@@ -428,14 +428,14 @@ function makeRow(src, f, p) {
 function infoBtn(fn) { const b = el("button", "ibtn", "i"); b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; }
 
 function makeCard(tab, f) {
-  const key = K(tab.source, f.name);
+  const key = K(f.src || tab.source, f.name);
   const card = el("div", "card" + (f.on ? "" : " off") + (closed.has(key) ? " closed" : ""));
   const head = el("div", "chead");
   const sw = el("button", "sw" + (f.on ? " on" : ""));
   const name = el("div", "name", f.name);
   const pos = el("div", "pos", f.pos + "/" + f.of);
   const chev = el("button", "chev", closed.has(key) ? "▸" : "▾");
-  sw.onclick = (e) => { e.stopPropagation(); f.on = !f.on; paint(); send({ t: "en", s: tab.source, f: f.name, on: f.on }); };
+  sw.onclick = (e) => { e.stopPropagation(); f.on = !f.on; paint(); send({ t: "en", s: f.src || tab.source, f: f.name, on: f.on }); };
   const paint = () => { sw.classList.toggle("on", f.on); card.classList.toggle("off", !f.on); if (f.essential) sw.style.display = f.on ? "none" : ""; };
   const toggle = () => { const c = card.classList.toggle("closed"); chev.textContent = c ? "▸" : "▾";
     c ? closed.add(key) : closed.delete(key); store.set("closed", [...closed]); };
@@ -451,7 +451,7 @@ function makeCard(tab, f) {
   if (!f.params.length) body.append(el("div", "lhint", "No adjustable controls."));
   for (const p of f.params) {
     if ((p.section || null) !== sec) { sec = p.section || null; if (sec) body.append(el("div", "section", sec)); }
-    body.append(makeRow(tab.source, f, p));
+    body.append(makeRow(f.src || tab.source, f, p));
   }
   card.append(head, body);
   cards.set(key, { setOn(on) { f.on = on; paint(); } });
@@ -500,11 +500,11 @@ function chainLine(tab, f) {
 }
 function filterInfo(tab, f) {
   if (f.virtual) { sheet(f.name, tab.title + " · linked control (not a filter)", [["p", f.info]]); return; }
-  sheet(f.name, tab.title + " · filter " + f.pos + " of " + f.of + " on “" + tab.source + "” · " + (f.on ? "enabled" : "disabled"), [
+  sheet(f.name, tab.title + " · filter " + f.pos + " of " + f.of + " on “" + (f.src || tab.source) + "” · " + (f.on ? "enabled" : "disabled"), [
     ["note", f.note], ["p", f.info || "No description yet (add one in info.yaml)."],
     ["table", [["Chain", chainLine(tab, f)], ["File", f.file || f.kind], ["Controls", String(f.params.length)]]],
     ["more", "Notes from the shader source", f.header],
-  ], [["Reset all to defaults", () => { for (const p of f.params) { const c = ctl.get(K(tab.source, f.name, p.key)); if (c && !p.cv) c.reset(); } }]]);
+  ], [["Reset all to defaults", () => { for (const p of f.params) { const c = ctl.get(K(f.src || tab.source, f.name, p.key)); if (c && !p.cv) c.reset(); } }]]);
 }
 function paramInfo(c) {
   const p = c.p, rows = [];

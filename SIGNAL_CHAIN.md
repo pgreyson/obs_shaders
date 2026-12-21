@@ -385,6 +385,18 @@ Re-run it after moving the camera or changing the stage camera's own convergence
 one depth: objects nearer or farther than the subject stay slightly doubled. A vertical offset
 of about 1% of the height is not corrected.
 
+**Opacity: two sliders (2026-12-21).** The `camera` filter sits on the camera INPUT, so its
+Opacity fades the camera everywhere it is used: the program layer and this feedback frame.
+Turning it down starved the synth of feedback and the synth picture went dark with it (measured:
+opacity 1.0 -> 0.3 took the synth return from about 12 to 0.2 of 255). Program-only fading is
+now a separate filter, **`layer opacity`** (OBS Color Correction, only its Opacity used) on the
+nested scene `stage`; the feedback scene takes the camera before that point. Cost about 0.5 ms.
+Keep the camera filter's Opacity at 1 unless the feedback should fade too. On the control
+surface it is "Program layer" at the bottom of the Stage camera tab.
+
+Separately, Key amount below 1 leaves the rejected (black) part of the camera partly opaque
+over the whole frame: at 0.83 it covers the synth with 17% black everywhere.
+
 **Brightness.** A keyed stage on black is dim in 50/50 average; add at gain 2 is the current
 setting. Lower the gain or use lighten if it clips on the V4.
 

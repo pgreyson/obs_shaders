@@ -316,6 +316,13 @@ class Surface:
             rest = [f for f in fl if f["name"] not in placed]
             if rest:
                 stages.append({"title": "Other", "filters": rest})
+            # `layer_stage:` a stage whose filters sit on the program LAYER (the nested scene), not
+            # on the tab's source: they act on the program only. Each card carries its own source.
+            ls = t.get("layer_stage")
+            if ls:
+                lf = [dict(f, src=t["layer"]) for f in by_source.get(t.get("layer"), []) if f["name"] in ls["filters"]]
+                if lf:
+                    stages.append({"title": ls["title"], "filters": lf, "legacy": False})
             tabs.append({"id": t["id"], "title": t["title"], "source": src, "info": t.get("info", ""),
                          "stages": stages, "layers": bool(t.get("layers")), "legacy": bool(t.get("legacy")),
                          # `layer:` names the program layer when the tab's source is not the layer
