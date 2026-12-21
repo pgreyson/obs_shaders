@@ -350,3 +350,10 @@ the program and costs nothing until a projector shows it. Driven by `tools/camer
 It is a scene in main, not its own instance, because each Blackmagic box feeds one OBS instance
 and the single OBS Virtual Camera is already carrying main's program. The stage picture arrives
 keyed and masked (main's `camera` filter sits on that input); the room picture is raw.
+
+**Lining the eyes up.** As shot, the two eyes sit about 11% of the frame width apart at the stage
+subject, so the overlay shows a double picture. `tools/camera_feedback.py auto` (run with the
+depth_sidecar venv) measures the offset from one frame and sets `converge_px` so the subject
+coincides (54 on 2026-12-20). Re-run it after moving the camera or changing the stage camera's
+own convergence. One shift fits one depth: objects nearer or farther than the subject stay
+slightly doubled. A small vertical offset (about 1% of the height) is not corrected.

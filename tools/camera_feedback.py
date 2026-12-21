@@ -76,6 +76,41 @@ async def status(ws):
         print(f"  {f['filterName']}: enabled={f['filterEnabled']} {st}")
 
 
+async def auto(ws):
+    """Measure how far apart the two eyes' pictures sit and set converge_px so they coincide.
+
+    Both eyes come from ONE screenshot of the camera input, so a moving subject cannot fool it.
+    One shift fits one depth only: things nearer or farther than the main subject stay doubled.
+    """
+    import numpy as np, cv2
+    have = await items(ws)
+    cam = next(k for k, s in CAMS.items() if have[s]["sceneItemEnabled"])
+    best = []
+    for _ in range(3):
+        r = await call(ws, "GetSourceScreenshot", {"sourceName": CAMS[cam], "imageFormat": "png", "imageWidth": 960})
+        g = cv2.imdecode(np.frombuffer(base64.b64decode(r["imageData"].split(",")[1]), np.uint8), 0).astype(np.float32)
+        if have[CAMS[cam]]["sceneItemTransform"]["scaleX"] < 0:
+            g = g[::-1, ::-1]                       # the scene shows this camera rotated 180
+        w = g.shape[1] // 2
+        l, r_ = (cv2.GaussianBlur(x, (0, 0), 1.5) for x in (g[:, :w], g[:, w:2 * w]))
+        if max(l.max(), r_.max()) < 30:
+            raise SystemExit("picture too dark to measure")
+        res = None
+        for dy in range(-12, 13):
+            for dx in range(-w // 3, w // 3 + 1):   # move the right eye by (dx, dy), compare the overlap
+                a_ = l[max(0, dy):l.shape[0] + min(0, dy), max(0, dx):w + min(0, dx)]
+                b_ = r_[max(0, -dy):l.shape[0] + min(0, -dy), max(0, -dx):w + min(0, -dx)]
+                e = float(np.abs(a_ - b_).mean())
+                if res is None or e < res[0]:
+                    res = (e, dx / w, dy / l.shape[0])
+        best.append(res)
+        await asyncio.sleep(0.4)
+    fx = sorted(b[1] for b in best)[1]; fy = sorted(b[2] for b in best)[1]
+    print(f"{cam}: right eye sits {fx * 100:+.1f}% of the frame width and {fy * 100:+.1f}% of its height from the left eye")
+    await call(ws, "SetSourceFilterSettings", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                               "filterSettings": {"converge_px": round(480 * fx, 1)}, "overlay": True})
+
+
 async def main():
     a = sys.argv[1:] or ["status"]
     ws = await fl.connect()
@@ -98,6 +133,8 @@ async def main():
             await call(ws, "SetSourceFilterSettings", {"sourceName": SCENE, "filterName": "sbs overlay",
                                                        "filterSettings": st, "overlay": True})
             await status(ws)
+        elif a[0] == "auto":
+            await auto(ws); await status(ws)
         elif a[0] == "monitors":
             for m in (await call(ws, "GetMonitorList"))["monitors"]:
                 print(m["monitorIndex"], m["monitorName"], f"{m['monitorWidth']}x{m['monitorHeight']}")
