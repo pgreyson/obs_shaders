@@ -154,6 +154,20 @@ class Archive:
             return True
         return False
 
+    def note_backlog(self, backlog):
+        """Refresh STATUS mid-copy: share is mounted, this much is still waiting."""
+        try:
+            with open(STATUS) as f:
+                st = json.load(f)
+            st.update(t=time.time(), backlog_gb=round(backlog, 1))
+            if st.get("warn") == "Archive share not mounted":
+                st["warn"] = ""
+            with open(STATUS + ".tmp", "w") as f:
+                json.dump(st, f)
+            os.replace(STATUS + ".tmp", STATUS)
+        except Exception:
+            pass
+
     async def mover(self, rec):
         files = local_files()
         if rec and files:
@@ -175,7 +189,14 @@ class Archive:
             return backlog
         for f in files:
             try:
-                dest, size = await asyncio.to_thread(move_one, f)
+                # a backlog takes many loop-lengths to copy, and run() only writes STATUS between
+                # mover() calls: without this the surface kept saying "not mounted" for the whole
+                # catch-up after the share came back (2026-12-21)
+                job = asyncio.create_task(asyncio.to_thread(move_one, f))
+                while not job.done():       # one 7 GB file takes ~2 min; the surface calls the
+                    self.note_backlog(backlog)   # daemon dead after 120 s without a fresh STATUS
+                    await asyncio.wait([job], timeout=30)
+                dest, size = job.result()
                 self.moved_gb += size / 1e9
                 backlog -= size / 1e9
                 log(f"archived {os.path.basename(dest)} ({size / 1e9:.2f} GB)")
