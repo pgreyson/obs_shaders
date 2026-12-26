@@ -3,11 +3,10 @@
 <plist version="1.0"><dict>
   <key>Label</key><string>com.obs-shaders.sidecar</string>
   <key>ProgramArguments</key><array>
-    <string>/Users/paulgreyson/Dev/obs_shaders/tools/sidecar/sidecar</string>
-    <string>connect</string><string>--wait</string><string>60</string>
+    <string>/Users/paulgreyson/Dev/obs_shaders/tools/sidecar/reconnect.sh</string>
   </array>
   <key>RunAtLoad</key><true/>
-  <!-- Sidecar is always wanted on this rig: re-check every 2 minutes and reconnect if it dropped -->
+  <!-- Sidecar is always wanted on this rig: re-check every 2 minutes and reconnect if it dropped; reconnect.sh never repeats a failed attempt until Wi-Fi or USB state changes (each failure shows a dialog) -->
   <key>StartInterval</key><integer>120</integer>
   <key>StandardOutPath</key><string>/tmp/sidecar_connect.log</string>
   <key>StandardErrorPath</key><string>/tmp/sidecar_connect.log</string>
