@@ -42,6 +42,18 @@ async def main():
     if not (await call("GetVirtualCamStatus")).responseData["outputActive"]:
         r = await call("StartVirtualCam")
         print("virtual camera was off:", "started" if r.ok() else r.requestStatus.comment)
+    # Camera masks: on 2026-12-26 the stage mask texture was blank after a relaunch (the whole
+    # camera picture painted black) until the image was re-selected. Re-select it here. The
+    # path has to actually change for the filter to reload, hence the empty step in between.
+    for cam in ("StereoPi stage", "StereoPi room"):
+        r = await call("GetSourceFilter", {"sourceName": cam, "filterName": "camera"})
+        path = (r.responseData or {}).get("filterSettings", {}).get("mask_image") if r.ok() else None
+        if path:
+            for v in ("", path):
+                await call("SetSourceFilterSettings", {"sourceName": cam, "filterName": "camera",
+                                                       "filterSettings": {"mask_image": v}, "overlay": True})
+                await asyncio.sleep(0.5)
+            print(f"{cam}: mask image re-selected")
     await ws.disconnect()
 
 asyncio.run(main())
