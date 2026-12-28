@@ -4,7 +4,9 @@
   "mode": 1,
   "converge_px": 54.0,
   "balance": 0.5,
-  "gain": 2.0
+  "gain": 2.0,
+  "stretch_x": 1.391,
+  "center_x": 0.5
  },
  "output_display": {
   "width": 1280,

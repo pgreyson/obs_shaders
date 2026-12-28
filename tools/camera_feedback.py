@@ -12,6 +12,8 @@ instance cannot share the cameras). Nothing is rendered until a projector shows 
   camera_feedback.py monitors           displays OBS can project on
   camera_feedback.py open N             fullscreen projector of the scene on monitor index N
   camera_feedback.py shot [FILE]        save the frame as a picture
+  camera_feedback.py fill               stretch the overlay sideways so the picture fills the frame width
+  camera_feedback.py reload             recompile sbs_overlay.shader after editing it
   camera_feedback.py auto               measure the eye offset and set converge_px (needs the
                                         depth_sidecar venv: numpy + cv2)
   camera_feedback.py save [N]           write camera, overlay settings and output display to
@@ -34,7 +36,8 @@ CAMS = {"stage": "StereoPi stage", "room": "StereoPi room"}
 FLIP = {"room": True}            # the room rig hangs upside down (same flip as main's `room` scene)
 SHADER = os.path.join(HERE, "..", "sbs_overlay.shader")
 SAVED = os.path.join(HERE, "..", "obs_config", "camera_feedback.json")
-KEYS = {"mode": 0, "converge_px": 0.0, "balance": 0.5, "gain": 1.0}     # shader defaults
+KEYS = {"mode": 0, "converge_px": 0.0, "balance": 0.5, "gain": 1.0,
+        "stretch_x": 1.0, "center_x": 0.5}                               # shader defaults
 
 
 async def call(ws, req, data=None, ok=True):
@@ -47,6 +50,50 @@ async def call(ws, req, data=None, ok=True):
 async def items(ws):
     r = await call(ws, "GetSceneItemList", {"sceneName": SCENE})
     return {i["sourceName"]: i for i in r["sceneItems"]}
+
+
+async def reload(ws):
+    """Recreate `sbs overlay` with its current settings, so an edited shader file is compiled
+    (obs-shaderfilter does not notice the file changing)."""
+    f = await call(ws, "GetSourceFilter", {"sourceName": SCENE, "filterName": "sbs overlay"})
+    st = {k: v for k, v in f["filterSettings"].items() if k not in ("shader_text", "last_error")}
+    st.update({"from_file": True, "shader_file_name": os.path.abspath(SHADER)})
+    await call(ws, "RemoveSourceFilter", {"sourceName": SCENE, "filterName": "sbs overlay"})
+    await call(ws, "CreateSourceFilter", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                          "filterKind": f["filterKind"], "filterSettings": st})
+    await call(ws, "SetSourceFilterIndex", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                            "filterIndex": f["filterIndex"]})
+    await call(ws, "SetSourceFilterEnabled", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                              "filterEnabled": f["filterEnabled"]})
+
+
+async def fill(ws):
+    """Stretch the overlay sideways so the camera picture fills the frame's width: measure where
+    the picture's left and right edges are with no stretch, then set stretch_x / center_x."""
+    import numpy as np, cv2
+    async def setf(d):
+        await call(ws, "SetSourceFilterSettings", {"sourceName": SCENE, "filterName": "sbs overlay",
+                                                   "filterSettings": d, "overlay": True})
+    f = await call(ws, "GetSourceFilter", {"sourceName": SCENE, "filterName": "sbs overlay"})
+    was = {k: f["filterSettings"].get(k, KEYS[k]) for k in ("stretch_x", "center_x")}
+    await setf({"stretch_x": 1.0, "center_x": 0.5})
+    try:
+        cols = None
+        for _ in range(4):                      # a few frames: the subject moves
+            await asyncio.sleep(0.4)
+            r = await call(ws, "GetSourceScreenshot", {"sourceName": SCENE, "imageFormat": "png", "imageWidth": 960})
+            img = cv2.imdecode(np.frombuffer(base64.b64decode(r["imageData"].split(",")[1]), np.uint8), cv2.IMREAD_COLOR)
+            c = img.max(axis=2).astype(np.float32).mean(axis=0)
+            cols = c if cols is None else np.maximum(cols, c)
+        lit = np.where(cols > 6.0)[0]
+        if len(lit) < 96:
+            raise SystemExit("picture too dark to find its edges; nothing changed")
+        l, r_ = lit[0] / 960.0, (lit[-1] + 1) / 960.0
+    except BaseException:
+        await setf(was)
+        raise
+    print(f"picture spans {100 * l:.1f}% .. {100 * r_:.1f}% of the frame width")
+    await setf({"stretch_x": round(1.0 / (r_ - l), 3), "center_x": round((l + r_) / 2, 4)})
 
 
 async def setup(ws):
@@ -183,6 +230,10 @@ async def main():
             await restore(ws, "--open" in a); await status(ws)
         elif a[0] == "auto":
             await auto(ws); await status(ws)
+        elif a[0] == "fill":
+            await fill(ws); await status(ws)
+        elif a[0] == "reload":
+            await reload(ws); await status(ws)
         elif a[0] == "monitors":
             for m in (await call(ws, "GetMonitorList"))["monitors"]:
                 print(m["monitorIndex"], m["monitorName"], f"{m['monitorWidth']}x{m['monitorHeight']}")

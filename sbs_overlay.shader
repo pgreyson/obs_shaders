@@ -37,6 +37,22 @@ uniform float gain<
     float minimum = 0.0; float maximum = 4.0; float step = 0.01;
 > = 1.0;
 
+// The camera picture usually sits in a window narrower than the frame (black bars at the
+// sides). Stretch widens the overlay about Centre so the picture fills the frame's width:
+// 1 = as shot, 1.4 = a picture 71% of the frame wide now fills it. Width only, so shapes get
+// wider. `camera_feedback.py fill` measures and sets both.
+uniform float stretch_x<
+    string label = "Stretch width (1 = as shot)";
+    string widget_type = "slider";
+    float minimum = 0.5; float maximum = 3.0; float step = 0.005;
+> = 1.0;
+
+uniform float center_x<
+    string label = "Centre of the stretch (0.5 = middle of the frame)";
+    string widget_type = "slider";
+    float minimum = 0.0; float maximum = 1.0; float step = 0.001;
+> = 0.5;
+
 float3 eye(float u, float y, float x0)
 {
     // u = 0..1 across one eye; x0 = that eye's left edge in scene uv (each eye is 0.25 wide).
@@ -53,7 +69,7 @@ float4 mainImage(VertData v_in) : TARGET
     float2 uv = v_in.uv;
     if (uv.x >= 0.5)
         return float4(0.0, 0.0, 0.0, 1.0);
-    float u = uv.x * 2.0;
+    float u = center_x + (uv.x * 2.0 - 0.5) / max(stretch_x, 0.01);
     float s = converge_px / 960.0;
     float3 l = eye(u + s, uv.y, 0.0) * min(1.0, 2.0 * (1.0 - balance));
     float3 r = eye(u - s, uv.y, 0.25) * min(1.0, 2.0 * balance);

@@ -371,6 +371,8 @@ settings, and the size of the output display. `tools/camera_feedback.py`:
 | `use stage\|room` | which camera |
 | `set mode=… converge_px=… balance=… gain=…` | overlay settings (mode 0 average, 1 add, 2 screen, 3 lighten, 4 difference) |
 | `auto` | measure the eye offset from one frame and set `converge_px` (depth_sidecar venv) |
+| `fill` | measure the picture's left and right edges and set `stretch_x` / `center_x` so it fills the frame width |
+| `reload` | recompile `sbs_overlay.shader` after editing it (recreates the filter with its settings) |
 | `save [N]` | write the live settings to the json; N = monitor index of the output display |
 | `restore [--open]` | setup + apply the json; `--open` opens the projector on the display of the saved size |
 | `monitors`, `open N`, `shot [FILE]` | list displays, open the projector by index, save the frame |
@@ -384,6 +386,12 @@ subject, so the overlay shows a double picture. `auto` cancels that (converge 54
 Re-run it after moving the camera or changing the stage camera's own convergence. One shift fits
 one depth: objects nearer or farther than the subject stay slightly doubled. A vertical offset
 of about 1% of the height is not corrected.
+
+**Filling the width (2026-12-28).** The camera picture sits in a window narrower than the frame
+(about 72% wide on 2026-12-28), so the feedback frame had black bars at the sides. `fill`
+stretches the overlay sideways to remove them (`stretch_x` 1.39). Width only: shapes come out
+that much wider, a circle becomes an ellipse. Re-run it after changing the stage camera's window
+or crops.
 
 **Opacity: two sliders (2026-12-21).** The `camera` filter sits on the camera INPUT, so its
 Opacity fades the camera everywhere it is used: the program layer and this feedback frame.
