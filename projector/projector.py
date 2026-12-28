@@ -3,7 +3,7 @@
 
   status                 instance state, monitors OBS can see, monitoring device
   open [--monitor NAME]  fullscreen the PROGRAM output on the projector display
-                         (default: first monitor that is not VITURE/Sidecar/Virtual/Built-in)
+                         (default: first monitor that is not VITURE/Sidecar/Virtual/Built-in/MACROSILICON)
   devices                list CoreAudio output devices (name + UID) — the projector's HDMI audio
                          shows up here (e.g. "LTV") even while its display is asleep
   audio NAME_SUBSTRING   set the profile's monitoring device to that output, then
@@ -41,7 +41,9 @@ PASSWORD = _password()
 PROFILE_INI = Path.home() / "Library/Application Support/obs-studio/basic/profiles/full_sbs-projector/basic.ini"
 PROFILE, COLLECTION = "full_sbs->projector", "full_sbs->projector"
 OBS_APP = "/Applications/OBS Projector.app" if os.path.isdir("/Applications/OBS Projector.app") else "/Applications/OBS.app"
-NOT_PROJECTOR = re.compile(r"viture|sidecar|virtual|built-in|color lcd|mac mini", re.I)
+# MACROSILICON = the HDMI-to-composite converter that carries the camera feedback frame to the
+# V4. On 2026-12-28 this instance took it at boot (no LTV attached) and covered the feedback.
+NOT_PROJECTOR = re.compile(r"viture|sidecar|virtual|built-in|color lcd|mac mini|MACROSILICON", re.I)
 
 
 class WS:
