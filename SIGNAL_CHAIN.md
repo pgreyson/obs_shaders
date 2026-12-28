@@ -347,7 +347,7 @@ A camera picture sent back INTO the synth, closing a loop through the room:
 
 ```
 StereoPi stage (or room) ─► main scene `camera_feedback` ─► fullscreen projector on the Mac's
-HDMI output (the unnamed 1280x720 display, 50 Hz) ─► HDMI-to-composite converter ─► Edirol V4
+HDMI output (display `MACROSILICON`, 1280x720, 60 Hz) ─► HDMI-to-composite converter ─► Edirol V4
 (mixed there with another loop) ─► video synth ─► Elgato ─► main's synth layer
 ```
 
@@ -410,5 +410,7 @@ setting. Lower the gain or use lighten if it clips on the V4.
 
 **Things that have gone wrong.** The projector on that output was once replaced by a raw
 `StereoPi room` projector (2026-12-20): the synth then showed a frozen room still, side by side.
-Check main's window list for `Projector - Source: camera_feedback`. The output display runs at
-50 Hz; whether the converter and V4 expect PAL or NTSC has not been checked.
+Check main's window list for `Projector - Source: camera_feedback`. The converter is set to
+NTSC, so the output display must run at 60 Hz: plain 1280x720 60 Hz, BetterDisplay mode 15 (not the
+HiDPI variant macOS picked after the 2026-12-28 restart, which quadruples the pixels, and not 50 Hz,
+which it was wrongly left at until 2026-12-28).
