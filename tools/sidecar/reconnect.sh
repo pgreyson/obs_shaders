@@ -15,6 +15,8 @@ key="wifi=$wifi usb=$usb"
 out=$("$HERE/sidecar" connect 2>&1); rc=$?
 echo "$(date '+%F %T') [$key] $out"
 if [ $rc -eq 0 ]; then rm -f "$STATE"
+  # displays just changed: put the projectors and windows back where they belong
+  sleep 5; "$HERE/../fix_layout.sh" 2>&1 | sed "s/^/  layout: /"
 elif [[ "$out" != *"no iPad found"* ]]; then echo "$key" > "$STATE"   # "no iPad found" shows no dialog: keep trying
 fi
 exit 0
